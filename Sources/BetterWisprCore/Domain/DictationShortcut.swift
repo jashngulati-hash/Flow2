@@ -29,10 +29,26 @@ public struct DictationShortcut: Codable, Equatable, Sendable {
     public let keyCode: UInt32
     public let modifiers: ShortcutModifiers
     public let key: String
+    /// When set, this binding is a mouse button press, not a keyboard shortcut.
+    public let mouseButton: Int?
 
     public static let optionSpace = DictationShortcut(validKeyCode: 49, modifiers: .option, key: "Space")
     /// Fn and Control held together, the second-mode shortcut other dictation apps use.
     public static let fnControl = DictationShortcut(validKeyCode: UInt32(kVK_Control), modifiers: .function, key: "Left Control")
+
+    /// A mouse button suitable for a toggle binding, such as a side or thumb key.
+    public static func mouse(button: Int) -> DictationShortcut? {
+        guard button >= 1 else { return nil }
+        return DictationShortcut(validKeyCode: 0, modifiers: [], key: localizedMouseButtonName(button), mouseButton: button)
+    }
+
+    public static func localizedMouseButtonName(_ button: Int) -> String {
+        switch button {
+        case 1: L10n.tr("Right click")
+        case 2: L10n.tr("Middle click")
+        default: L10n.tr("Mouse button %@", String(button + 1))
+        }
+    }
     private static let functionKeyCodes = Set([kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
                                                kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19,
                                                kVK_F20].map(UInt32.init))
@@ -70,14 +86,22 @@ public struct DictationShortcut: Codable, Equatable, Sendable {
         return [[], held]
     }
 
-    private init(validKeyCode keyCode: UInt32, modifiers: ShortcutModifiers, key: String) {
+    private init(validKeyCode keyCode: UInt32, modifiers: ShortcutModifiers, key: String, mouseButton: Int? = nil) {
         self.keyCode = keyCode
         self.modifiers = modifiers
         self.key = key
+        self.mouseButton = mouseButton
     }
+
+    public var isMouseButton: Bool { mouseButton != nil }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let mouse = try container.decodeIfPresent(Int.self, forKey: .mouseButton)
+        if let mouse, let shortcut = DictationShortcut.mouse(button: mouse) {
+            self = shortcut
+            return
+        }
         guard let shortcut = DictationShortcut(keyCode: try container.decode(UInt32.self, forKey: .keyCode),
                                                modifiers: try container.decode(ShortcutModifiers.self, forKey: .modifiers),
                                                key: try container.decode(String.self, forKey: .key)) else {

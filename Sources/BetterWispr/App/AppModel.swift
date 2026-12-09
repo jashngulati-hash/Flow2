@@ -240,6 +240,7 @@ final class AppModel {
     @ObservationIgnored private let customCancelShortcut = GlobalShortcut(id: 3)
     @ObservationIgnored private let selectedTextShortcut = GlobalShortcut(id: 4)
     @ObservationIgnored private let formatShortcut = GlobalShortcut(id: 5)
+    @ObservationIgnored private let toggleMouseMonitor = MouseShortcutMonitor()
     @ObservationIgnored private var styleExampleStore: StyleExampleStore?
     /// The user's edits of formatted dictations; nil while the saved examples can't be read, so they are left untouched.
     private(set) var styleExamples: StyleExamples?
@@ -364,6 +365,7 @@ final class AppModel {
         selectedTextShortcut.onPress = { [weak self] in self?.cleanUpSelectedText() }
         formatShortcut.onPress = { [weak self] in self?.shortcutPressed(formatting: true) }
         formatShortcut.onRelease = { [weak self] in self?.shortcutReleased() }
+        toggleMouseMonitor.onPress = { [weak self] in self?.toggleRecording() }
         onBusyChange = { [weak self] busy in self?.armCancelShortcut(busy) }
         warmUpSelectedModel()
         let warmUpAfterWake: @Sendable (Notification) -> Void = { [weak self] _ in
@@ -413,12 +415,31 @@ final class AppModel {
             statusMessage = L10n.tr("%@ Use the menu bar or Record button to dictate, or choose another shortcut in Settings.", String(error.localizedDescription))
             shortcutWarning = statusMessage
         }
+        registerToggleMouseShortcut()
     }
 
     func suspendShortcut() {
         globalShortcut.unregister()
         selectedTextShortcut.unregister()
         formatShortcut.unregister()
+        toggleMouseMonitor.unregister()
+    }
+
+    func changeToggleMouseShortcut(_ shortcut: DictationShortcut?) {
+        guard shortcut == nil || shortcut?.isMouseButton == true else { return }
+        settings.toggleMouseShortcut = shortcut
+        saveSettings()
+        registerToggleMouseShortcut()
+    }
+
+    private func registerToggleMouseShortcut() {
+        toggleMouseMonitor.unregister()
+        guard let button = settings.toggleMouseShortcut?.mouseButton else { return }
+        do {
+            try toggleMouseMonitor.register(button: button)
+        } catch {
+            ToastWindow.shared.show(Toast(failure: L10n.tr("Couldn’t use the mouse button for toggle"), error))
+        }
     }
 
     /// Makes one recorder the only one capturing; any other recorder stops when it sees this change.
@@ -2018,7 +2039,9 @@ final class AppModel {
         microphoneGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         let previouslyGranted = accessibilityGranted
         accessibilityGranted = AXIsProcessTrusted()
-        if previouslyGranted != accessibilityGranted, settings.shortcut.isModifierOnly || settings.formatShortcut.isModifierOnly, !isBusy { registerShortcut() }
+        if previouslyGranted != accessibilityGranted,
+           settings.shortcut.isModifierOnly || settings.formatShortcut.isModifierOnly || settings.toggleMouseShortcut != nil,
+           !isBusy { registerShortcut() }
     }
 
     private func refreshCalendars() {

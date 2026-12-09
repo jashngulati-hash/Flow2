@@ -17,8 +17,15 @@ struct SymbolTile: View {
     }
 }
 
+private struct AppThemeEnvironmentKey: EnvironmentKey {
+    static let defaultValue: AppTheme = .system
+}
+
 extension EnvironmentValues {
-    @Entry var appTheme: AppTheme = .system
+    var appTheme: AppTheme {
+        get { self[AppThemeEnvironmentKey.self] }
+        set { self[AppThemeEnvironmentKey.self] = newValue }
+    }
 }
 
 extension Color {

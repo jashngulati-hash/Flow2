@@ -119,6 +119,16 @@ import Testing
     #expect(settings.dictationMode == .hold && settings.capsulePosition == .bottomCenter)
 }
 
+@Test func mouseToggleShortcutsRoundTripAndRejectLeftClick() throws {
+    let mouse = try #require(DictationShortcut.mouse(button: 4))
+    #expect(mouse.isMouseButton && mouse.mouseButton == 4)
+    #expect(DictationShortcut.mouse(button: 0) == nil)
+    var settings = AppSettings()
+    settings.toggleMouseShortcut = mouse
+    let loaded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+    #expect(loaded.toggleMouseShortcut == mouse)
+}
+
 @Test func onlyHoldOrTapTurnsAQuickTapIntoHandsFreeDictation() {
     #expect(DictationMode.hold.release(afterHolding: 0.1, recording: true) == .keepListening)
     #expect(DictationMode.hold.release(afterHolding: 0.1, recording: false) == .keepListening)

@@ -258,34 +258,6 @@ public enum TranscriptChunker {
 
 #if canImport(FoundationModels)
 @available(macOS 26.0, *)
-@Generable
-struct GeneratedNotes {
-    @Guide(description: "A short, specific title for the meeting, at most eight words")
-    var title: String
-    @Guide(description: "Two or three sentences on what the meeting covered")
-    var overview: String
-    @Guide(description: "The most important points discussed", .maximumCount(8))
-    var keyPoints: [String]
-    @Guide(description: "Things the group agreed on; empty when nothing was agreed", .maximumCount(6))
-    var decisions: [String]
-    @Guide(description: "Tasks someone agreed or was asked to do after the meeting, naming the owner only when the transcript does; empty when there are none", .maximumCount(8))
-    var actionItems: [String]
-}
-
-@available(macOS 26.0, *)
-@Generable private enum GeneratedTranscriptKind { case prose, bullets, numbered }
-
-@available(macOS 26.0, *)
-@Generable private struct GeneratedTranscriptLayout {
-    @Guide(description: "Infer meaning: prose for a connected story or comparison; bullets for requested objects, requirements or independent tasks; numbered for a workflow or explicit enumeration.")
-    var kind: GeneratedTranscriptKind
-    @Guide(description: "Copy one exact fragment per separate requested object, task, requirement or step. Never combine multiple items or include an entry that is only a transition. Preserve actions, quantities, qualifiers and negations. For prose, any two original clauses suffice; the application keeps the original prose unchanged.", .minimumCount(2), .maximumCount(20))
-    var items: [String]
-    @Guide(description: "An exact closing sentence after the list, otherwise empty. Do not invent text.")
-    var closing: String
-}
-
-@available(macOS 26.0, *)
 struct AppleNotesModel: NotesLanguageModel {
     var instructions = NotesWriter.instructions
     private static let options = GenerationOptions(temperature: 0.3)
@@ -294,24 +266,8 @@ struct AppleNotesModel: NotesLanguageModel {
         try await LanguageModelSession(instructions: instructions).respond(to: prompt, options: Self.options).content
     }
 
-    func layout(_ prompt: String) async throws -> TranscriptListLayout {
-        let result = try await LanguageModelSession(instructions: instructions)
-            .respond(to: prompt, generating: GeneratedTranscriptLayout.self,
-                     options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 1024)).content
-        let kind: TranscriptListLayout.Kind
-        switch result.kind {
-        case .prose: kind = .prose
-        case .bullets: kind = .bullets
-        case .numbered: kind = .numbered
-        }
-        return TranscriptListLayout(kind: kind, items: result.items, closing: result.closing)
-    }
-
     func draft(_ prompt: String) async throws -> NotesDraft {
-        let notes = try await LanguageModelSession(instructions: instructions)
-            .respond(to: prompt, generating: GeneratedNotes.self, options: Self.options).content
-        return NotesDraft(title: notes.title, overview: notes.overview, keyPoints: notes.keyPoints,
-                          decisions: notes.decisions, actionItems: notes.actionItems)
+        try NotesDraft.decode(await respond(to: "\(prompt)\n\n\(NotesDraft.fields)"))
     }
 }
 #endif

@@ -47,6 +47,8 @@ struct SettingsView: View {
                 SettingsSection(L10n.tr("Shortcut")) {
                     ShortcutRecorder(model: model, kind: .dictation)
                     RowDivider()
+                    MouseToggleRecorder(model: model)
+                    RowDivider()
                     ShortcutRecorder(model: model, kind: .cancel)
                     RowDivider()
                     ShortcutRecorder(model: model, kind: .selectedText)
@@ -514,6 +516,81 @@ struct SettingsView: View {
             get: { model.settings.soundName(for: cue) },
             set: { model.settings.sounds[cue] = $0; model.saveSettings(); model.playFeedback(cue) }
         )
+    }
+}
+
+private struct MouseToggleRecorder: View {
+    let model: AppModel
+    @State private var monitor: Any?
+    @State private var recorderID = UUID()
+
+    private var shortcut: DictationShortcut? { model.settings.toggleMouseShortcut }
+    private var isCapturing: Bool { monitor != nil }
+
+    var body: some View {
+        SettingRow(L10n.tr("Mouse button toggle"), caption: caption) {
+            HStack(spacing: 6) {
+                if shortcut != nil, !isCapturing {
+                    Button(L10n.tr("Clear"), systemImage: "xmark.circle") { model.changeToggleMouseShortcut(nil) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help(L10n.tr("Remove the mouse toggle"))
+                }
+                mouseRecordButton
+                    .disabled(model.isBusy)
+            }
+        }
+        .onDisappear(perform: stop)
+        .onChange(of: model.capturingRecorder) { _, recorder in
+            if recorder != recorderID { stop() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stop() }
+    }
+
+    private var caption: String {
+        if isCapturing { return L10n.tr("Press a side, thumb, or other extra mouse button. Left click can’t be used.") }
+        if shortcut != nil { return L10n.tr("Press once to start dictating and again to finish, from any app. Needs Accessibility.") }
+        return L10n.tr("Optional. Use a side or thumb key on your mouse to start and stop dictating. Needs Accessibility.")
+    }
+
+    @ViewBuilder private var mouseRecordButton: some View {
+        let button = Button {
+            if isCapturing { stop() } else { start() }
+        } label: {
+            Text(isCapturing ? L10n.tr("Press mouse button…") : (shortcut?.displayName ?? L10n.tr("Set mouse button…")))
+                .frame(minWidth: 120)
+        }
+        if isCapturing { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+    }
+
+    private func start() {
+        model.beginKeyCapture(recorderID)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .otherMouseDown, .keyDown]) { event in
+            MainActor.assumeIsolated { captureMouse(event) }
+            return nil
+        }
+    }
+
+    private func captureMouse(_ event: NSEvent) {
+        if event.type == .keyDown, Int(event.keyCode) == kVK_Escape, event.modifierFlags.intersection([.control, .option, .shift, .command]).isEmpty {
+            stop()
+            return
+        }
+        guard let button = MouseShortcutMonitor.buttonNumber(from: event), MouseShortcutMonitor.isBindableButton(button),
+              let shortcut = DictationShortcut.mouse(button: button) else {
+            if event.type != .keyDown { NSSound.beep() }
+            return
+        }
+        model.changeToggleMouseShortcut(shortcut)
+        stop()
+    }
+
+    private func stop() {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        model.endKeyCapture(recorderID)
     }
 }
 
