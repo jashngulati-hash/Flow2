@@ -257,32 +257,84 @@ public enum TranscriptChunker {
 }
 
 #if canImport(FoundationModels)
+// These conformances are written out instead of using `@Generable`/`@Guide`: the macro plugin ships only with Xcode,
+// so the macros break `swift build` on Command Line Tools. The schemas match what the macros would generate.
 @available(macOS 26.0, *)
-@Generable
-struct GeneratedNotes {
-    @Guide(description: "A short, specific title for the meeting, at most eight words")
+struct GeneratedNotes: Generable {
     var title: String
-    @Guide(description: "Two or three sentences on what the meeting covered")
     var overview: String
-    @Guide(description: "The most important points discussed", .maximumCount(8))
     var keyPoints: [String]
-    @Guide(description: "Things the group agreed on; empty when nothing was agreed", .maximumCount(6))
     var decisions: [String]
-    @Guide(description: "Tasks someone agreed or was asked to do after the meeting, naming the owner only when the transcript does; empty when there are none", .maximumCount(8))
     var actionItems: [String]
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(type: Self.self, properties: [
+            .init(name: "title", description: "A short, specific title for the meeting, at most eight words", type: String.self),
+            .init(name: "overview", description: "Two or three sentences on what the meeting covered", type: String.self),
+            .init(name: "keyPoints", description: "The most important points discussed", type: [String].self, guides: [.maximumCount(8)]),
+            .init(name: "decisions", description: "Things the group agreed on; empty when nothing was agreed", type: [String].self, guides: [.maximumCount(6)]),
+            .init(name: "actionItems", description: "Tasks someone agreed or was asked to do after the meeting, naming the owner only when the transcript does; empty when there are none",
+                  type: [String].self, guides: [.maximumCount(8)]),
+        ])
+    }
+
+    init(_ content: GeneratedContent) throws {
+        title = try content.value(forProperty: "title")
+        overview = try content.value(forProperty: "overview")
+        keyPoints = try content.value(forProperty: "keyPoints")
+        decisions = try content.value(forProperty: "decisions")
+        actionItems = try content.value(forProperty: "actionItems")
+    }
+
+    var generatedContent: GeneratedContent {
+        GeneratedContent(properties: ["title": title, "overview": overview, "keyPoints": keyPoints,
+                                      "decisions": decisions, "actionItems": actionItems])
+    }
 }
 
 @available(macOS 26.0, *)
-@Generable private enum GeneratedTranscriptKind { case prose, bullets, numbered }
+private enum GeneratedTranscriptKind: String, CaseIterable, Generable {
+    case prose, bullets, numbered
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(type: Self.self, anyOf: allCases.map(\.rawValue))
+    }
+
+    init(_ content: GeneratedContent) throws {
+        guard let kind = Self(rawValue: try content.value(String.self)) else {
+            throw MeetingNotesError.unavailable(L10n.tr("The model returned notes BetterWispr couldn’t read. Try again or choose another notes model."))
+        }
+        self = kind
+    }
+
+    var generatedContent: GeneratedContent { rawValue.generatedContent }
+}
 
 @available(macOS 26.0, *)
-@Generable private struct GeneratedTranscriptLayout {
-    @Guide(description: "Infer meaning: prose for a connected story or comparison; bullets for requested objects, requirements or independent tasks; numbered for a workflow or explicit enumeration.")
+private struct GeneratedTranscriptLayout: Generable {
     var kind: GeneratedTranscriptKind
-    @Guide(description: "Copy one exact fragment per separate requested object, task, requirement or step. Never combine multiple items or include an entry that is only a transition. Preserve actions, quantities, qualifiers and negations. For prose, any two original clauses suffice; the application keeps the original prose unchanged.", .minimumCount(2), .maximumCount(20))
     var items: [String]
-    @Guide(description: "An exact closing sentence after the list, otherwise empty. Do not invent text.")
     var closing: String
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(type: Self.self, properties: [
+            .init(name: "kind", description: "Infer meaning: prose for a connected story or comparison; bullets for requested objects, requirements or independent tasks; numbered for a workflow or explicit enumeration.",
+                  type: GeneratedTranscriptKind.self),
+            .init(name: "items", description: "Copy one exact fragment per separate requested object, task, requirement or step. Never combine multiple items or include an entry that is only a transition. Preserve actions, quantities, qualifiers and negations. For prose, any two original clauses suffice; the application keeps the original prose unchanged.",
+                  type: [String].self, guides: [.minimumCount(2), .maximumCount(20)]),
+            .init(name: "closing", description: "An exact closing sentence after the list, otherwise empty. Do not invent text.", type: String.self),
+        ])
+    }
+
+    init(_ content: GeneratedContent) throws {
+        kind = try content.value(forProperty: "kind")
+        items = try content.value(forProperty: "items")
+        closing = try content.value(forProperty: "closing")
+    }
+
+    var generatedContent: GeneratedContent {
+        GeneratedContent(properties: ["kind": kind, "items": items, "closing": closing])
+    }
 }
 
 @available(macOS 26.0, *)
