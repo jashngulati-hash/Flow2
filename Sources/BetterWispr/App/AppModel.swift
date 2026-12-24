@@ -2078,6 +2078,8 @@ final class AppModel {
         guard !isBusy else { return }
         if phase.isAsking { answerQuestion(false); return }
         if phase == .sending { holdBackReturn(); return }
+        // The Cancelled card has said it; don't leave "Cancelled." in the window's status bar until the next dictation.
+        if phase == .cancelled, statusMessage == L10n.tr("Cancelled.") { statusMessage = "" }
         cancelledRecording = nil
         failedRecording = nil
         phase = .idle

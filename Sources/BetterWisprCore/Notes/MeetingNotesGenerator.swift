@@ -401,9 +401,9 @@ enum NotesWriter {
         try Task.checkCancellation()
         var result = GeneratedMeetingNotes(
             title: clean(generated.title),
-            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: generated.keyPoints.compactMap(nonEmpty),
-                                    decisions: generated.decisions.compactMap(listItem),
-                                    actionItems: generated.actionItems.compactMap(listItem).map { ActionItem(text: $0) }))
+            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: unique(generated.keyPoints.compactMap(point)),
+                                    decisions: unique(generated.decisions.compactMap(listItem)),
+                                    actionItems: unique(generated.actionItems.compactMap(listItem)).map { ActionItem(text: $0) }))
         result.summary.modelName = generated.generatedWith
         return result
     }
@@ -417,8 +417,25 @@ enum NotesWriter {
         return text.isEmpty ? nil : text
     }
 
+    /// A list entry without the "- ", "1. " or "[ ] " marker some models put in front of it, which the notes view and
+    /// Markdown export add themselves.
+    private static func point(_ text: String) -> String? {
+        nonEmpty(text.replacing(/^\s*(?:(?:[-*•–]|\d{1,2}[.)]|\[[ xX]?\])\s+)+/, with: ""))
+    }
+
     /// Drops filler such as "None" or "No decisions were made" that small models write instead of an empty list.
     private static func listItem(_ text: String) -> String? {
-        nonEmpty(text).flatMap { $0.contains(/^(none|n\/a|nothing)\b(?! of\b)|^no (explicit |final |clear |specific )?(decisions?|action items?|tasks?|follow-ups?)\b/.ignoresCase()) ? nil : $0 }
+        point(text).flatMap { $0.contains(/^(none|n\/a|nothing)\b(?! of\b)|^no (explicit |final |clear |specific )?(decisions?|action items?|tasks?|follow-ups?)\b/.ignoresCase()) ? nil : $0 }
+    }
+
+    /// Keeps the first of entries that differ only in case, spacing or final punctuation, which long meetings repeat
+    /// when each part's draft lists the same follow-up.
+    private static func unique(_ items: [String]) -> [String] {
+        var seen: Set<String> = []
+        return items.filter { item in
+            let key = item.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .trimmingCharacters(in: .punctuationCharacters)
+            return seen.insert(key).inserted
+        }
     }
 }

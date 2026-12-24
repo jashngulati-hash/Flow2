@@ -7,7 +7,9 @@ public enum TranscriptCleaner {
         var trailing: String
     }
 
-    private static let fillers: Set<String> = ["uh", "uhh", "uhm", "um", "umm", "er", "erm", "hm", "hmm", "mm", "mmm"]
+    /// "uh", "um", "hm", "mm", "er" and "erm", however long they are drawn out ("ummm", "uhhh") and with a cut-off
+    /// hyphen ("uh-"); "err" stays because it is a word.
+    private static var filler: Regex<Substring> { /(?i)u+h+m*|u+m+|h+m+|m{2,}|er|erm+/ }
     private static let keptDoubles: Set<String> = ["that", "had", "is", "very", "really", "long", "bye", "no", "ha"]
     private static let numberWords: Set<String> = [
         "zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
@@ -29,10 +31,13 @@ public enum TranscriptCleaner {
         let ranges = text.ranges(of: /[\p{L}\p{M}\p{N}_'’-]+/)
         let ends = ranges.dropFirst().map(\.lowerBound) + [text.endIndex]
         let tokens = zip(ranges, ends).map { Token(word: String(text[$0]), trailing: String(text[$0.upperBound..<$1])) }
-        let spoken = tokens.map(\.word).filter { !fillers.contains($0.lowercased()) }.joined(separator: " ")
+        let spoken = tokens.map(\.word).filter { !isFiller($0) }.joined(separator: " ")
         guard isEnglish(spoken, language: language) else { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
         let leading = text[..<(ranges.first?.lowerBound ?? text.endIndex)]
-        let rebuilt = String(leading) + destutter(dropRepairs(dropFillers(tokens))).map { $0.word + $0.trailing }.joined()
+        let kept = destutter(dropFalseStarts(dropRepairs(dropFillers(tokens))))
+        // A recording that was only "(um)" or "Uh…" has nothing left to type, not stray punctuation.
+        if kept.isEmpty, !tokens.isEmpty { return "" }
+        let rebuilt = String(leading) + kept.map { $0.word + $0.trailing }.joined()
         var result = rebuilt.replacing(/\ {2,}/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         if result.hasSuffix(",") { result.removeLast() }
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -81,7 +86,7 @@ public enum TranscriptCleaner {
     private static func fillerLength(_ tokens: [Token], at index: Int, after previous: String?) -> Int {
         let word = tokens[index].word.lowercased()
         let followsNumber = index > 0 && tokens[index - 1].word.allSatisfy(\.isNumber)
-        if fillers.contains(word), !(word == "mm" && followsNumber) { return 1 }
+        if isFiller(word), !(word == "mm" && followsNumber) { return 1 }
         return isSetOffYouKnow(tokens, at: index, after: previous) ? 2 : 0
     }
 
@@ -138,6 +143,29 @@ public enum TranscriptCleaner {
         }
         let restart = tokens[end...].prefix(2).map { $0.word.lowercased() }
         return repairPrepositions.contains(restart[0]) && restart != ["in", "advance"] && !apologyLeads.contains(tokens[start - 1].word.lowercased()) ? end : nil
+    }
+
+    private static func isFiller(_ word: String) -> Bool {
+        word.trimmingCharacters(in: CharacterSet(charactersIn: "-")).wholeMatch(of: filler) != nil
+    }
+
+    /// Drops a word cut off with a hyphen when the next word restarts it, as "I- I think" or "th- the plan" do.
+    private static func dropFalseStarts(_ tokens: [Token]) -> [Token] {
+        var tokens = tokens
+        var i = 0
+        while i + 1 < tokens.count {
+            let word = tokens[i].word
+            let stem = word.dropLast()
+            guard word.hasSuffix("-"), !stem.isEmpty, stem.allSatisfy(\.isLetter), tokens[i].trailing.allSatisfy(\.isWhitespace),
+                  !["and", "or"].contains(tokens[i + 1].word.lowercased()),
+                  tokens[i + 1].word.lowercased().hasPrefix(stem.lowercased()) else { i += 1; continue }
+            let startsSentence = i == 0 || tokens[i - 1].trailing.contains(where: sentenceEnders.contains)
+            if startsSentence, stem.first?.isUppercase == true, tokens[i + 1].word.first?.isLowercase == true {
+                tokens[i + 1].word = tokens[i + 1].word.prefix(1).uppercased() + tokens[i + 1].word.dropFirst()
+            }
+            tokens.remove(at: i)
+        }
+        return tokens
     }
 
     private static func destutter(_ tokens: [Token]) -> [Token] {

@@ -11,7 +11,9 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        List {
+        // Filter once per update: each keystroke in the search field otherwise searched all history several times.
+        let filteredHistory = filteredHistory
+        return List {
             if query.isEmpty, !model.failedDictations.isEmpty {
                 Section {
                     let action = model.transcriptionModel.recordingAction(onDevice: (L10n.tr("Transcribe"), L10n.tr("Transcribe this recording on the Transcribe page")))
