@@ -451,8 +451,8 @@ enum NotesWriter {
         let generated = NotesDraft.merged(drafts.map { draft in
             var draft = draft
             draft.keyPoints = unnumbered(draft.keyPoints.compactMap(nonEmpty))
-            draft.decisions = unnumbered(draft.decisions.compactMap(nonEmpty))
-            draft.actionItems = unnumbered(draft.actionItems.compactMap(nonEmpty))
+            draft.decisions = unnumbered(draft.decisions.compactMap(listItem))
+            draft.actionItems = unnumbered(draft.actionItems.compactMap(listItem))
             return draft
         })
         try Task.checkCancellation()
@@ -488,10 +488,10 @@ enum NotesWriter {
         return text.isEmpty ? nil : text
     }
 
-    /// Removes "1." or "2)" numbering only when every item has it, so an item that starts with a date or count stays whole.
+    /// Removes "1." or "2)" numbering only when a list of two or more items all have it, so an item that starts with a date or count stays whole.
     static func unnumbered(_ items: [String]) -> [String] {
         let numbering = /^\d{1,2}[.)]\s+/
-        guard !items.isEmpty, items.allSatisfy({ $0.contains(numbering) }) else { return items }
+        guard items.count > 1, items.allSatisfy({ $0.contains(numbering) }) else { return items }
         return items.compactMap { nonEmpty($0.replacing(numbering, with: "")) }
     }
 

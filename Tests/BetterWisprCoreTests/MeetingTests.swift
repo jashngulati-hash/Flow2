@@ -222,7 +222,7 @@ import Testing
     #expect(await model.drafts > 1)
     #expect(notes.title == "Launch plan")
     #expect(notes.summary.keyPoints == ["Ship Friday", "QA signs off", "1.5x faster builds"])
-    #expect(notes.summary.decisions == ["Ship on Friday"])
+    #expect(notes.summary.decisions == ["Ship on Friday", "Freeze scope"])
     #expect(notes.summary.actionItems.map(\.text) == ["Maya: send the deck", "Book the room"])
     #expect(notes.summary.actionItems.allSatisfy { !$0.isDone })
 }
@@ -244,6 +244,7 @@ func notesWriterCleansTheLabelsAndQuotesModelsPutAroundATitle(raw: String, title
     #expect(NotesWriter.unnumbered(["1. Draft the plan", "2) Book the room", "10. Send it"]) == ["Draft the plan", "Book the room", "Send it"])
     #expect(NotesWriter.unnumbered(["12. Dezember launch", "Book the room"]) == ["12. Dezember launch", "Book the room"])
     #expect(NotesWriter.unnumbered([]) == [])
+    #expect(NotesWriter.unnumbered(["12. Dezember launch"]) == ["12. Dezember launch"])
 }
 
 private actor RepeatingNotesModel: NotesLanguageModel {
@@ -256,7 +257,7 @@ private actor RepeatingNotesModel: NotesLanguageModel {
         drafts += 1
         return drafts == 1
             ? NotesDraft(title: "Title: \"Launch plan\"", overview: "Planned.", keyPoints: ["- Ship Friday", "QA signs off", "1.5x faster builds"],
-                         decisions: ["• Ship on Friday", "None"], actionItems: ["- [ ] Maya: send the deck", "[x] Book the room"])
+                         decisions: ["1. Ship on Friday", "2. Freeze scope", "None"], actionItems: ["- [ ] Maya: send the deck", "[x] Book the room"])
             : NotesDraft(title: "Other", overview: "More.", keyPoints: ["ship friday.", "  "],
                          decisions: ["Ship on Friday."], actionItems: ["1) Maya: send the deck", "2) No action items"])
     }
