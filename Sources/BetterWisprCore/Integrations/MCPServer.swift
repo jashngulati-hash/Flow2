@@ -102,7 +102,8 @@ private struct ToolArguments {
 
     func offset() throws(ToolFailure) -> Int {
         guard let value = values["offset"], !(value is NSNull) else { return 0 }
-        guard let offset = value as? Int, offset >= 0 else { throw ToolFailure("offset must be a whole number, 0 or more.") }
+        // JSON true and false bridge to Int as 1 and 0, so reject booleans before reading a number.
+        guard (value as? NSNumber).map({ CFGetTypeID($0) != CFBooleanGetTypeID() }) == true, let offset = value as? Int, offset >= 0 else { throw ToolFailure("offset must be a whole number, 0 or more.") }
         return offset
     }
 
@@ -114,11 +115,14 @@ private struct ToolArguments {
 
     private func bound(_ key: String, asExclusiveEnd: Bool) throws(ToolFailure) -> Date? {
         guard let text = try string(key) else { return nil }
-        if let moment = ISO8601DateFormatter().date(from: text) { return asExclusiveEnd ? moment + 1 : moment }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let moment = ISO8601DateFormatter().date(from: text) ?? fractional.date(from: text) { return asExclusiveEnd ? moment + 1 : moment }
         let localDay = ISO8601DateFormatter()
         localDay.formatOptions = [.withFullDate]
         localDay.timeZone = .current
-        guard let midnight = localDay.date(from: text) else {
+        // The full-date formatter ignores anything after the date, so a date-time it can't read would silently become a whole day.
+        guard text.wholeMatch(of: /\d{4}-\d{2}-\d{2}/) != nil, let midnight = localDay.date(from: text) else {
             throw ToolFailure("\(key) must be a date like 2026-10-14 or a date-time like 2026-10-14T09:00:00Z.")
         }
         return asExclusiveEnd ? Calendar.current.date(byAdding: .day, value: 1, to: midnight) : midnight
@@ -236,7 +240,8 @@ private enum MeetingTool: String, CaseIterable {
     }
 
     private static func header(_ meeting: Meeting) -> String {
-        let seconds = max(0, Int(meeting.duration.rounded()))
+        // A hand-edited or corrupt file can hold a duration too large for Int, which would trap and end the server.
+        let seconds = Int(exactly: meeting.duration.rounded()).map { max(0, $0) } ?? 0
         let speakers = meeting.participants.map { MeetingSegment.label(of: $0, names: meeting.participantNames) }
         return [
             "id: \(meeting.id.uuidString)",

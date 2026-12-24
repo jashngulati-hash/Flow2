@@ -40,8 +40,9 @@ public struct MeetingSegment: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var timestamp: String {
-        let seconds = max(0, Int(start))
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+        // A hand-edited or corrupt file can hold a start too large for Int, or NaN, which would trap when the transcript is shown.
+        let seconds = Int(exactly: start.rounded(.towardZero)).map { max(0, $0) } ?? 0
+        return String(format: "%02ld:%02ld", seconds / 60, seconds % 60)
     }
 }
 

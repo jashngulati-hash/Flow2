@@ -25,7 +25,7 @@ public struct FailedDictationStore: Sendable {
 
     /// Copies the recording in and returns where it was kept, then removes the oldest beyond the limits.
     @discardableResult
-    public func keep(_ audio: URL, now: Date = Date()) throws -> URL {
+    public func keep(_ audio: URL, now: Date = Date(), clockIsTrusted: Bool = true) throws -> URL {
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
@@ -41,7 +41,7 @@ public struct FailedDictationStore: Sendable {
         }
         try manager.copyItem(at: audio, to: url)
         try manager.setAttributes([.posixPermissions: 0o600, .creationDate: now, .modificationDate: now], ofItemAtPath: url.path)
-        prune(now: now, sparing: url)
+        prune(now: now, sparing: url, clockIsTrusted: clockIsTrusted)
         return url
     }
 
@@ -70,7 +70,8 @@ public struct FailedDictationStore: Sendable {
     }
 
     /// Enforces the limits oldest first and marks the folder as excluded from backups; `sparing` and the newest clip survive the byte cap, and `sparing` survives everything.
-    public func prune(now: Date = Date(), notBefore: Date? = nil, sparing justFailed: URL? = nil) {
+    /// Age limits delete nothing while `clockIsTrusted` is false, as for saved dictations (see `RetentionClock`).
+    public func prune(now: Date = Date(), notBefore: Date? = nil, sparing justFailed: URL? = nil, clockIsTrusted: Bool = true) {
         var folder = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -80,7 +81,7 @@ public struct FailedDictationStore: Sendable {
         for (index, item) in (items.filter { $0.url == justFailed } + items.filter { $0.url != justFailed }).enumerated() {
             total += item.bytes
             guard item.url != justFailed else { continue }
-            let expired = now.timeIntervalSince(item.createdAt) > Self.maximumAge || notBefore.map { item.createdAt < $0 } == true
+            let expired = clockIsTrusted && (now.timeIntervalSince(item.createdAt) > Self.maximumAge || notBefore.map { item.createdAt < $0 } == true)
             if index >= Self.limit || expired || (index > 0 && total > Self.maximumBytes) {
                 try? FileManager.default.removeItem(at: item.url)
             }

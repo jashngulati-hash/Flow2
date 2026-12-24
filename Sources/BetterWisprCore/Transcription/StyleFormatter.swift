@@ -31,7 +31,7 @@ public enum StyleFormatter {
         return result
     }
 
-    /// The period ending the last sentence, skipping ellipses, abbreviations like "p.m." and decimals.
+    /// The period ending the last sentence, skipping ellipses, abbreviations like "p.m." and decimals; a decimal such as "1.2." still ends with one.
     private static func finalPeriod(_ text: String) -> String.Index? {
         guard let end = text.lastIndex(where: { ".!?".contains($0) }), text[end] == "." else { return nil }
         let after = text.index(after: end)
@@ -39,7 +39,8 @@ public enum StyleFormatter {
         let isListMarker = after != text.endIndex && text[..<end].reversed().prefix { !$0.isNewline }.allSatisfy(\.isNumber)
         guard !isListMarker else { return nil }
         let word = text[..<end].reversed().prefix { !$0.isWhitespace }
-        return word.first?.isLetter == true || word.first?.isNumber == true ? (word.contains(".") ? nil : end) : nil
+        let isAbbreviation = word.contains(".") && word.contains(where: \.isLetter)
+        return word.first?.isLetter == true || word.first?.isNumber == true ? (isAbbreviation ? nil : end) : nil
     }
 
     private static func joiningGreeting(_ text: String) -> String {

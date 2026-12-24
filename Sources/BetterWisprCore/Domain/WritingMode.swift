@@ -90,7 +90,7 @@ public struct WritingMode: Codable, Identifiable, Equatable, Sendable {
     private static func strippingLeading(_ word: String, from text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let range = text.range(of: word, options: [.caseInsensitive, .anchored]) else { return nil }
-        if let next = text[range.upperBound...].first, next.isLetter || next.isNumber { return nil }
+        if continuesWord(text[range.upperBound...]) { return nil }
         let rest = String(text[range.upperBound...]).replacing(#/^[,.!?;:\s]+/#, with: "")
         return rest.prefix(1).uppercased() + rest.dropFirst()
     }
@@ -100,10 +100,19 @@ public struct WritingMode: Codable, Identifiable, Equatable, Sendable {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = text.replacing(#/[,.!?;:]+$/#, with: "")
         guard let range = body.range(of: word, options: [.caseInsensitive, .anchored, .backwards]) else { return nil }
-        if let previous = body[..<range.lowerBound].last, previous.isLetter || previous.isNumber { return nil }
+        if continuesWord(body[..<range.lowerBound].reversed()) { return nil }
         var rest = String(body[..<range.lowerBound]).replacing(#/[,;:\s]+$/#, with: "")
         if let end = text.last, ".!?".contains(end), let last = rest.last, !".!?".contains(last) { rest.append(end) }
         return rest
+    }
+
+    /// Whether the characters beside a trigger word, read outward, continue its word, directly or through an apostrophe or hyphen, as in "Slack's" or "e-mail".
+    private static func continuesWord(_ side: some Sequence<Character>) -> Bool {
+        let characters = side.prefix(2).map(\.self)
+        guard let first = characters.first else { return false }
+        if first.isLetter || first.isNumber { return true }
+        guard "'’-".contains(first), characters.count == 2 else { return false }
+        return characters[1].isLetter || characters[1].isNumber
     }
 }
 

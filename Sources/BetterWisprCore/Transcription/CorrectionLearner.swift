@@ -24,7 +24,7 @@ public enum CorrectionLearner {
 
     /// Returns word-level fixes the user made to dictated text, skipping rewrites and ordinary word swaps.
     public static func corrections(from original: String, to edited: String) -> [LearnedCorrection] {
-        let before = tokenize(TranscriptPolisher.withoutListMarkers(original)), after = tokenize(TranscriptPolisher.withoutListMarkers(edited))
+        let before = words(TranscriptPolisher.withoutListMarkers(original)), after = words(TranscriptPolisher.withoutListMarkers(edited))
         guard !before.isEmpty, !after.isEmpty, before != after else { return [] }
         let substitutions = substitutions(before, after)
         guard substitutions.count <= max(1, before.count / 2) else { return [] }
@@ -46,9 +46,20 @@ public enum CorrectionLearner {
             .filter { !$0.isEmpty }
     }
 
+    /// The tokens a correction compares, keeping a leading dot that is part of a name such as ".NET" or ".env".
+    private static func words(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace).flatMap { raw in
+            let word = tokenize(String(raw))
+            return raw.hasPrefix(".") && raw.dropFirst().first?.isLetter == true ? word.map { "." + $0 } : word
+        }
+    }
+
     private static func isVocabulary(_ change: LearnedCorrection) -> Bool {
         let heard = change.heard.lowercased(), corrected = change.corrected.lowercased()
         guard corrected.contains(where: \.isLetter) else { return false }
+        // A leading dot must come from what was heard ("dot env", "dotnet" or ".net"); learning "env" → ".env" or "net" → ".NET Core"
+        // would turn a later ".env" or "ASP.NET" into "..env" or "ASP..NET Core".
+        if corrected.hasPrefix("."), !heard.hasPrefix("."), !heard.hasPrefix("dot") { return false }
         if heard == corrected { return change.corrected.dropFirst().contains(where: \.isUppercase) }
         if change.corrected.count < 3, !change.corrected.contains(where: \.isUppercase) { return false }
         if commonWords.contains(corrected) { return false }
