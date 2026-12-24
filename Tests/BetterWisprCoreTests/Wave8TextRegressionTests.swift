@@ -28,3 +28,9 @@ import Testing
     #expect(CorrectionLearner.corrections(from: "Wait...so kumr said", to: "Wait...so Kumar said")
         == [LearnedCorrection(heard: "kumr", corrected: "Kumar")])
 }
+
+@Test func wave8TextCorrectionDoesNotLearnAnAddedLeadingDotAlone() {
+    // Learning "env" → ".env" would make a later "open .env" come out as "open ..env".
+    #expect(CorrectionLearner.corrections(from: "copy the env file", to: "copy the .env file").isEmpty)
+    #expect(CorrectionLearner.corrections(from: "built on asp net", to: "built on asp .NET").isEmpty)
+}

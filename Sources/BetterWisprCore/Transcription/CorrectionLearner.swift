@@ -57,6 +57,8 @@ public enum CorrectionLearner {
     private static func isVocabulary(_ change: LearnedCorrection) -> Bool {
         let heard = change.heard.lowercased(), corrected = change.corrected.lowercased()
         guard corrected.contains(where: \.isLetter) else { return false }
+        // "env" → ".env" only adds the dot; learning it would turn a later ".env" or "ASP.NET" into "..env" or "ASP..NET".
+        if corrected.hasPrefix("."), heard == corrected.dropFirst() { return false }
         if heard == corrected { return change.corrected.dropFirst().contains(where: \.isUppercase) }
         if change.corrected.count < 3, !change.corrected.contains(where: \.isUppercase) { return false }
         if commonWords.contains(corrected) { return false }
