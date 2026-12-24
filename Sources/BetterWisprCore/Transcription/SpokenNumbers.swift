@@ -204,6 +204,8 @@ enum SpokenNumbers {
         }
 
         if open(end), ordinals.contains(tokens[end].key) { return (nil, end) }
+        // "one hundred and first" stopped before "and"; keep it in words like "one hundred first".
+        if open(end), tokens[end].key == "and", open(end + 1), ordinals.contains(tokens[end + 1].key) { return (nil, end) }
         let unit = suffix(at: end)
         let anchored = start > 0 && tokens[start - 1].trailing.isEmpty && anchors.contains(tokens[start - 1].key)
         let lone = end - start == 1 && reading.value == 1 && !anchored
