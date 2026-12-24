@@ -131,6 +131,13 @@ struct DashboardView: View {
             Text(model.statusMessage)
                 .textSelection(.enabled)
             Spacer(minLength: 0)
+            if !model.isBusy {
+                Button { model.statusMessage = "" } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help(L10n.tr("Dismiss"))
+                    .accessibilityLabel(L10n.tr("Dismiss"))
+            }
         }
         .font(.callout)
         .padding(.horizontal, 20)

@@ -352,6 +352,7 @@ private struct RecentRow: View {
             .buttonStyle(.borderless)
             .foregroundStyle(copied ? Color.green : .secondary)
             .opacity(hovering || copied ? 1 : 0)
+            .allowsHitTesting(hovering || copied)
             .help(L10n.tr("Copy dictation"))
             .accessibilityLabel(L10n.tr("Copy dictation"))
         }
@@ -359,6 +360,7 @@ private struct RecentRow: View {
         .padding(.vertical, 10)
         .background(hovering ? Color.primary.opacity(0.045) : .clear, in: .rect(cornerRadius: 9, style: .continuous))
         .contentShape(.rect)
+        .onTapGesture(perform: onOpen)
         .onHover { hovering = $0 }
         .animation(.ui, value: hovering)
         .animation(.ui, value: copied)

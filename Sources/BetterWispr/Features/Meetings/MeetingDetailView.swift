@@ -13,6 +13,7 @@ struct MeetingDetailView: View {
     @State private var showsSearch = false
     @State private var showsEchoes = false
     @FocusState private var focusedName: Int?
+    @FocusState private var searchFocused: Bool
     @Namespace private var tabUnderline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -376,6 +377,7 @@ struct MeetingDetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(item.isDone ? L10n.tr("Mark as not done") : L10n.tr("Mark as done"))
         .accessibilityLabel(item.text)
         .accessibilityValue(item.isDone ? L10n.tr("Done") : L10n.tr("Not done"))
         .accessibilityAddTraits(.isToggle)
@@ -415,9 +417,15 @@ struct MeetingDetailView: View {
                     Label(durationLabel(meeting.duration), systemImage: "clock").monospacedDigit()
                 }
                 Spacer()
-                Button { showsSearch.toggle(); transcriptQuery = "" } label: {
+                Button {
+                    // ⌘F while the field is open but unfocused moves focus there instead of closing it.
+                    if showsSearch, !searchFocused { searchFocused = true; return }
+                    showsSearch.toggle()
+                    transcriptQuery = ""
+                } label: {
                     Image(systemName: "magnifyingglass")
                 }
+                .keyboardShortcut("f", modifiers: .command)
                 .help(L10n.tr("Find in transcript"))
                 .accessibilityLabel(L10n.tr("Find in transcript"))
                 Button { meetings.copy(id, transcriptOnly: true) } label: { Image(systemName: "doc.on.doc") }
@@ -431,6 +439,9 @@ struct MeetingDetailView: View {
             if showsSearch {
                 TextField(L10n.tr("Find in transcript"), text: $transcriptQuery)
                     .textFieldStyle(.roundedBorder)
+                    .focused($searchFocused)
+                    .onAppear { searchFocused = true }
+                    .onExitCommand { showsSearch = false; transcriptQuery = "" }
             }
             if !meeting.participants.isEmpty { speakers(meeting) }
             speakerDetectionOffer(meeting)
