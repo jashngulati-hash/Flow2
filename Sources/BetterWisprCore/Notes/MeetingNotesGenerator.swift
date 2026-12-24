@@ -301,10 +301,8 @@ private enum GeneratedTranscriptKind: String, CaseIterable, Generable {
     }
 
     init(_ content: GeneratedContent) throws {
-        guard let kind = Self(rawValue: try content.value(String.self)) else {
-            throw MeetingNotesError.unavailable(L10n.tr("The model returned notes BetterWispr couldn’t read. Try again or choose another notes model."))
-        }
-        self = kind
+        // The schema allows only the three kinds; prose keeps the original text if a model ever strays.
+        self = Self(rawValue: try content.value(String.self)) ?? .prose
     }
 
     var generatedContent: GeneratedContent { rawValue.generatedContent }
@@ -449,13 +447,20 @@ enum NotesWriter {
             try Task.checkCancellation()
             drafts.append(try await model.draft("\(invite.isEmpty ? "" : "\(inviteNote)\n\(invite)\n\n")Write the meeting notes from this \(notes.isEmpty ? "transcript" : "transcript and Me's own notes"):\n\n\(source)"))
         }
-        let generated = NotesDraft.merged(drafts)
+        // Numbering is judged per draft, since each chunk's model reply numbers its own lists or doesn't.
+        let generated = NotesDraft.merged(drafts.map { draft in
+            var draft = draft
+            draft.keyPoints = unnumbered(draft.keyPoints.compactMap(nonEmpty))
+            draft.decisions = unnumbered(draft.decisions.compactMap(nonEmpty))
+            draft.actionItems = unnumbered(draft.actionItems.compactMap(nonEmpty))
+            return draft
+        })
         try Task.checkCancellation()
         var result = GeneratedMeetingNotes(
-            title: clean(generated.title),
-            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: generated.keyPoints.compactMap(nonEmpty),
-                                    decisions: generated.decisions.compactMap(listItem),
-                                    actionItems: generated.actionItems.compactMap(listItem).map { ActionItem(text: $0) }))
+            title: title(generated.title),
+            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: unique(generated.keyPoints),
+                                    decisions: unique(generated.decisions.compactMap(listItem)),
+                                    actionItems: unique(generated.actionItems.compactMap(listItem)).map { ActionItem(text: $0) }))
         result.summary.modelName = generated.generatedWith
         return result
     }
@@ -464,13 +469,44 @@ enum NotesWriter {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Drops a "Title:" label, heading marks and quotes or bold marks wrapped around the whole title.
+    static func title(_ text: String) -> String {
+        var title = clean(text).replacing(/^(#+\s+|(?i:title)\s*:\s*)+/, with: "")
+        let quotes: [(Character, Character)] = [("\"", "\""), ("“", "”"), ("'", "'"), ("‘", "’"), ("*", "*")]
+        while title.count > 1, let first = title.first, let last = title.last, let pair = quotes.first(where: { $0 == (first, last) }) {
+            let inner = title.dropFirst().dropLast()
+            // A quote inside means the marks belong to quoted words, as in "Go" vs "Rust", not to the title.
+            guard first == "*" || !inner.contains(pair.0) && !inner.contains(pair.1) else { break }
+            title = clean(String(inner))
+        }
+        return title
+    }
+
+    /// Trims an item and removes the bullet or checkbox a model wrote in front of it, since the notes add their own.
     private static func nonEmpty(_ text: String) -> String? {
-        let text = clean(text)
+        let text = clean(clean(text).replacing(/^(?:[-*•‣–—]\s+|\[[ xX]?\]\s*)+/, with: ""))
         return text.isEmpty ? nil : text
+    }
+
+    /// Removes "1." or "2)" numbering only when every item has it, so an item that starts with a date or count stays whole.
+    static func unnumbered(_ items: [String]) -> [String] {
+        let numbering = /^\d{1,2}[.)]\s+/
+        guard !items.isEmpty, items.allSatisfy({ $0.contains(numbering) }) else { return items }
+        return items.compactMap { nonEmpty($0.replacing(numbering, with: "")) }
     }
 
     /// Drops filler such as "None" or "No decisions were made" that small models write instead of an empty list.
     private static func listItem(_ text: String) -> String? {
         nonEmpty(text).flatMap { $0.contains(/^(none|n\/a|nothing)\b(?! of\b)|^no (explicit |final |clear |specific )?(decisions?|action items?|tasks?|follow-ups?)\b/.ignoresCase()) ? nil : $0 }
+    }
+
+    /// Keeps the first of items that differ only in case, spacing or final punctuation, as when two chunks of a long meeting note the same task.
+    static func unique(_ items: [String]) -> [String] {
+        var seen = Set<String>()
+        return items.filter { item in
+            let key = item.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".!,;:").union(.whitespaces))
+            return seen.insert(key).inserted
+        }
     }
 }

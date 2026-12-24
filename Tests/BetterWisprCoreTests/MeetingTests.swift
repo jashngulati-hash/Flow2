@@ -215,6 +215,53 @@ import Testing
     #expect(notes.summary.actionItems.map(\.text) == ["Me: send the deck"])
 }
 
+@Test func notesWriterStripsModelBulletsAndKeepsOneCopyOfItemsRepeatedAcrossChunks() async throws {
+    let model = RepeatingNotesModel()
+    let notes = try await NotesWriter.write(parts: longTranscript(parts: 3), notes: "", model: model) { _, _ in }
+
+    #expect(await model.drafts > 1)
+    #expect(notes.title == "Launch plan")
+    #expect(notes.summary.keyPoints == ["Ship Friday", "QA signs off", "1.5x faster builds"])
+    #expect(notes.summary.decisions == ["Ship on Friday"])
+    #expect(notes.summary.actionItems.map(\.text) == ["Maya: send the deck", "Book the room"])
+    #expect(notes.summary.actionItems.allSatisfy { !$0.isDone })
+}
+
+@Test(arguments: [("Launch plan", "Launch plan"), ("  \"Launch plan\"\n", "Launch plan"), ("Title: Q3 budget review", "Q3 budget review"),
+                  ("## **Hiring sync**", "Hiring sync"), ("“Ship v2.0”", "Ship v2.0"), ("Acme Inc.", "Acme Inc."),
+                  ("\"Go\" vs \"Rust\" debate", "\"Go\" vs \"Rust\" debate"), ("'Q3' and 'Q4' planning'", "'Q3' and 'Q4' planning'"),
+                  ("#1 priority launch", "#1 priority launch"), ("\"", "\""), ("", "")])
+func notesWriterCleansTheLabelsAndQuotesModelsPutAroundATitle(raw: String, title: String) {
+    #expect(NotesWriter.title(raw) == title)
+}
+
+@Test func notesWriterKeepsDistinctItemsThatOnlyShareWords() {
+    #expect(NotesWriter.unique(["Send the deck", "send the deck.", "Send  the deck!", "Send the deck to Maya", "Deck", "Churn up 5%", "Churn up 5"])
+        == ["Send the deck", "Send the deck to Maya", "Deck", "Churn up 5%", "Churn up 5"])
+}
+
+@Test func notesWriterRemovesNumberingOnlyWhenTheWholeListIsNumbered() {
+    #expect(NotesWriter.unnumbered(["1. Draft the plan", "2) Book the room", "10. Send it"]) == ["Draft the plan", "Book the room", "Send it"])
+    #expect(NotesWriter.unnumbered(["12. Dezember launch", "Book the room"]) == ["12. Dezember launch", "Book the room"])
+    #expect(NotesWriter.unnumbered([]) == [])
+}
+
+private actor RepeatingNotesModel: NotesLanguageModel {
+    private(set) var drafts = 0
+
+    /// Copies each part back, so the meeting stays long and every chunk gets its own draft.
+    func respond(to prompt: String) -> String { String(prompt.split(separator: "\n\n", maxSplits: 1).last ?? "") }
+
+    func draft(_ prompt: String) -> NotesDraft {
+        drafts += 1
+        return drafts == 1
+            ? NotesDraft(title: "Title: \"Launch plan\"", overview: "Planned.", keyPoints: ["- Ship Friday", "QA signs off", "1.5x faster builds"],
+                         decisions: ["• Ship on Friday", "None"], actionItems: ["- [ ] Maya: send the deck", "[x] Book the room"])
+            : NotesDraft(title: "Other", overview: "More.", keyPoints: ["ship friday.", "  "],
+                         decisions: ["Ship on Friday."], actionItems: ["1) Maya: send the deck", "2) No action items"])
+    }
+}
+
 @Test func notesWriterIncludesTheEndOfLongPersonalNotes() async throws {
     let model = FakeNotesModel()
     let thoughts = String(repeating: "Discuss the launch plan. ", count: 500) + "Final decision: ship next Monday."
