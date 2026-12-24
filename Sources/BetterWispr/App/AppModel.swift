@@ -1251,7 +1251,7 @@ final class AppModel {
 
     private func keepAtQuit(_ audio: URL) {
         guard settings.saveHistory else { return }
-        do { try failedDictationStore.keep(audio) } catch {
+        do { try failedDictationStore.keep(audio, clockIsTrusted: failedDictationClockIsTrusted()) } catch {
             Logger(subsystem: "org.betterwispr.app", category: "FailedDictations").error("Couldn’t keep a dictation at quit: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -1273,7 +1273,7 @@ final class AppModel {
         failedRecording = recording
         guard recording.keptURL == nil, settings.saveHistory else { return }
         do {
-            recording.keptURL = try failedDictationStore.keep(recording.audio.url)
+            recording.keptURL = try failedDictationStore.keep(recording.audio.url, clockIsTrusted: failedDictationClockIsTrusted())
         } catch {
             Logger(subsystem: "org.betterwispr.app", category: "FailedDictations").error("Couldn’t keep a failed dictation: \(error.localizedDescription, privacy: .public)")
         }
@@ -1289,10 +1289,15 @@ final class AppModel {
 
     /// Applies the store's limits and Keep history's age limit, which waits while the clock is untrusted as it does for dictations.
     private func pruneFailedDictations() {
-        var clock = settings.historyClock
-        let trusted = clock.observe(.now, newestDictation: history.map(\.createdAt).max())
-        failedDictationStore.prune(notBefore: trusted ? settings.historyRetention.cutoff() : nil)
+        let trusted = failedDictationClockIsTrusted()
+        failedDictationStore.prune(notBefore: trusted ? settings.historyRetention.cutoff() : nil, clockIsTrusted: trusted)
         failedDictations = failedDictationStore.list()
+    }
+
+    /// Whether age limits on kept audio may use the clock now, read without recording it as history retention does when it saves.
+    private func failedDictationClockIsTrusted() -> Bool {
+        var clock = settings.historyClock
+        return clock.observe(.now, newestDictation: history.map(\.createdAt).max())
     }
 
     /// Deletes all kept audio while Save history is off; a failure card's Try again still has its temporary recording.
