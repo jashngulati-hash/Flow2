@@ -192,6 +192,7 @@ struct PermissionRow: View {
 }
 
 func durationLabel(_ duration: TimeInterval) -> String {
-    let seconds = max(0, Int(duration))
-    return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    // A corrupt saved duration can be NaN or too large for Int, which would trap while the list is drawn.
+    let seconds = Int(exactly: duration.rounded(.towardZero)).map { max(0, $0) } ?? 0
+    return String(format: "%ld:%02ld", seconds / 60, seconds % 60)
 }
