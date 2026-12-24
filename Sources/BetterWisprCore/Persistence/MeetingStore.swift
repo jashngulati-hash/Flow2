@@ -15,18 +15,26 @@ public struct MeetingStore: Sendable {
     }
 
     /// Returns meetings newest first; files that fail to decode or use another version are reported and left alone.
+    /// A meeting found in several files (a Finder duplicate or a restored backup) loads once, from the file named
+    /// after its id that saves and deletes use; the other copies are reported and left alone.
     public func load() -> (meetings: [Meeting], unreadable: [URL]) {
         guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return ([], []) }
-        var meetings: [Meeting] = []
+        var meetings: [UUID: (meeting: Meeting, url: URL)] = [:]
         var unreadable: [URL] = []
-        for url in urls where url.pathExtension == "json" {
-            if let file = try? JSONDecoder().decode(File.self, from: Data(contentsOf: url)), file.version == 1, let meeting = file.meeting {
-                meetings.append(meeting)
-            } else {
+        for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where url.pathExtension == "json" {
+            guard let file = try? JSONDecoder().decode(File.self, from: Data(contentsOf: url)), file.version == 1, let meeting = file.meeting else {
                 unreadable.append(url)
+                continue
             }
+            if let kept = meetings[meeting.id] {
+                let replaces = url.lastPathComponent == self.url(for: meeting.id).lastPathComponent
+                unreadable.append(replaces ? kept.url : url)
+                guard replaces else { continue }
+            }
+            meetings[meeting.id] = (meeting, url)
         }
-        return (meetings.sorted { $0.createdAt > $1.createdAt }, unreadable.sorted { $0.lastPathComponent < $1.lastPathComponent })
+        return (meetings.values.map(\.meeting).sorted { $0.createdAt > $1.createdAt },
+                unreadable.sorted { $0.lastPathComponent < $1.lastPathComponent })
     }
 
     public func save(_ meeting: Meeting) throws {
