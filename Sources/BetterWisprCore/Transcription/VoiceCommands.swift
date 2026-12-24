@@ -5,7 +5,14 @@ public enum VoiceCommands {
 
     private static let edgePunctuation = CharacterSet(charactersIn: ".,!?;:…\"“”")
     private static let sentenceEnds: Set<Character> = [".", "!", "?", "\n"]
-    private static let nounMarkers: Set<String> = ["a", "an", "the", "this", "that", "oxford", "serial"]
+    private static let nounMarkers: Set<String> = [
+        "a", "an", "the", "this", "that", "my", "our", "your", "their", "its", "oxford", "serial",
+    ]
+    /// Words that make a final "period" a span of time, as in "during the grace period", rather than a full stop.
+    /// Only words that rarely end a sentence on their own, so "until further notice period" still ends with a full stop.
+    private static let periodNouns: Set<String> = [
+        "grace", "trial", "billing", "probation", "probationary", "introductory", "cooling-off",
+    ]
     private static let requests: Set<String> = ["add", "insert", "put"]
     private static let apologies: Set<String> = ["sorry", "oops", "wait"]
 
@@ -71,7 +78,7 @@ public enum VoiceCommands {
             if !requested, nounMarkers.contains(key(j - 1)) { return nil }
             if let (words, symbol) = alwaysPunctuation.first(where: { matches($0.0, at: j) }) { return (symbol, words.count) }
             let isLast = tokens[(j + 1)...].allSatisfy { $0.trimmingCharacters(in: edgePunctuation).isEmpty }
-            if let (words, symbol) = requestedPunctuation.first(where: { matches($0.0, at: j) }), requested || (isLast && words == ["period"]) {
+            if let (words, symbol) = requestedPunctuation.first(where: { matches($0.0, at: j) }), requested || (isLast && words == ["period"] && !periodNouns.contains(key(j - 1))) {
                 return (symbol, words.count)
             }
             return nil
