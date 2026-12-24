@@ -38,3 +38,53 @@ import Testing
     #expect(loaded.meetings.map(\.id) == [meeting.id])
     #expect(loaded.unreadable.map(\.lastPathComponent) == ["b.json"])
 }
+
+/// Asserts the error is the "update BetterWispr" one, not a decoding failure that reads as a corrupt file.
+private func expectUnsupported(_ version: Int, _ load: () throws -> Void) {
+    do {
+        try load()
+        Issue.record("Expected version \(version) to be reported as unsupported")
+    } catch StoreError.unsupportedVersion(let found) {
+        #expect(found == version)
+    } catch {
+        Issue.record("Expected an unsupported version, got \(error)")
+    }
+}
+
+@Test func newerFilesWithAnotherLayoutAskForAnUpdateAndStayUntouched() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let newer = Data(#"{"version": 3, "renamedEverything": {}}"#.utf8)
+
+    let workspace = LocalStore(directory: folder)
+    try newer.write(to: workspace.stateURL)
+    expectUnsupported(3) { _ = try workspace.load() }
+
+    let ask = AllMeetingsAskStore(url: folder.appendingPathComponent("ask.json"))
+    try newer.write(to: ask.url)
+    expectUnsupported(3) { _ = try ask.load() }
+
+    let styles = StyleExampleStore(url: folder.appendingPathComponent("styles.json"))
+    try newer.write(to: styles.url)
+    expectUnsupported(3) { _ = try styles.load() }
+
+    let voices = VoiceStore(url: folder.appendingPathComponent("voices.json"))
+    try newer.write(to: voices.url)
+    expectUnsupported(3) { _ = try voices.load() }
+
+    for url in [workspace.stateURL, ask.url, styles.url, voices.url] {
+        #expect(try Data(contentsOf: url) == newer)
+    }
+}
+
+@Test func aCorruptCurrentFileIsStillReportedAsUnreadableRatherThanNewer() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let workspace = LocalStore(directory: folder)
+    for corrupt in [#"{"version": 1, "history": "#, #"{"version": "2"}"#, "not json"] {
+        try Data(corrupt.utf8).write(to: workspace.stateURL)
+        #expect(throws: DecodingError.self) { try workspace.load() }
+    }
+}

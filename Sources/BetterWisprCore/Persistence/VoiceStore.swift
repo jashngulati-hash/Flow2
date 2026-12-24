@@ -29,7 +29,7 @@ public struct VoiceStore: Sendable {
 
     private func read() throws -> File {
         guard FileManager.default.fileExists(atPath: url.path) else { return File() }
-        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        let file = try VersionedFile.decode(File.self, from: url)
         guard file.version == 1 else { throw StoreError.unsupportedVersion(file.version) }
         return file
     }
