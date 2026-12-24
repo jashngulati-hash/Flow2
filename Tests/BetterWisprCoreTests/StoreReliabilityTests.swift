@@ -18,8 +18,8 @@ import Testing
 
     let loaded = store.load()
     #expect(loaded.meetings.map(\.title) == ["Edited title"])
-    #expect(loaded.unreadable.map(\.lastPathComponent) == [finderCopy.lastPathComponent, backup.lastPathComponent])
-    // The copies are reported, never removed.
+    // The copies are readable, so they aren't reported as unreadable, and they're never removed.
+    #expect(loaded.unreadable.isEmpty)
     #expect(FileManager.default.fileExists(atPath: finderCopy.path))
     #expect(FileManager.default.fileExists(atPath: backup.path))
 }
@@ -36,7 +36,8 @@ import Testing
 
     let loaded = store.load()
     #expect(loaded.meetings.map(\.id) == [meeting.id])
-    #expect(loaded.unreadable.map(\.lastPathComponent) == ["b.json"])
+    #expect(loaded.unreadable.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("b.json").path))
 }
 
 /// Asserts the error is the "update BetterWispr" one, not a decoding failure that reads as a corrupt file.

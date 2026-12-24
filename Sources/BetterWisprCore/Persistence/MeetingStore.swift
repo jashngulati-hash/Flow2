@@ -16,24 +16,20 @@ public struct MeetingStore: Sendable {
 
     /// Returns meetings newest first; files that fail to decode or use another version are reported and left alone.
     /// A meeting found in several files (a Finder duplicate or a restored backup) loads once, from the file named
-    /// after its id that saves and deletes use; the other copies are reported and left alone.
+    /// after its id that saves and deletes use; the other copies are readable, so they're skipped, not reported, and left alone.
     public func load() -> (meetings: [Meeting], unreadable: [URL]) {
         guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return ([], []) }
-        var meetings: [UUID: (meeting: Meeting, url: URL)] = [:]
+        var meetings: [UUID: Meeting] = [:]
         var unreadable: [URL] = []
         for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where url.pathExtension == "json" {
             guard let file = try? JSONDecoder().decode(File.self, from: Data(contentsOf: url)), file.version == 1, let meeting = file.meeting else {
                 unreadable.append(url)
                 continue
             }
-            if let kept = meetings[meeting.id] {
-                let replaces = url.lastPathComponent == self.url(for: meeting.id).lastPathComponent
-                unreadable.append(replaces ? kept.url : url)
-                guard replaces else { continue }
-            }
-            meetings[meeting.id] = (meeting, url)
+            if meetings[meeting.id] != nil, url.lastPathComponent != self.url(for: meeting.id).lastPathComponent { continue }
+            meetings[meeting.id] = meeting
         }
-        return (meetings.values.map(\.meeting).sorted { $0.createdAt > $1.createdAt },
+        return (meetings.values.sorted { $0.createdAt > $1.createdAt },
                 unreadable.sorted { $0.lastPathComponent < $1.lastPathComponent })
     }
 
