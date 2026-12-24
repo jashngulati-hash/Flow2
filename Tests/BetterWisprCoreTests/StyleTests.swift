@@ -157,3 +157,30 @@ import Testing
     #expect(TranscriptPolisher.accepted("For the Friday launch, Priya will send the checklist by 5 PM. We need to double-check the pricing page.", for: plan) != nil)
     #expect(TranscriptPolisher.accepted("Here's the edited text:\n\nPriya sends the checklist at 6 PM, and we should review the pricing page.", for: plan) == nil)
 }
+
+@Test func insightsBucketsAndStreaksSurviveAClockChangeAtMidnight() throws {
+    // Havana skips from 00:00 to 01:00 on Sunday 8 March 2026, so that day starts at 01:00.
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "America/Havana"))
+    func at(_ month: Int, _ day: Int, _ hour: Int) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour)))
+    }
+    func dictation(_ month: Int, _ day: Int) throws -> Transcript {
+        Transcript(createdAt: try at(month, day, 12), text: "a b c", rawText: "a b c", duration: 60, modelName: "m", language: "en")
+    }
+
+    let week = UsageInsights([try dictation(3, 9)], period: .week, calendar: calendar, now: try at(3, 10, 12))
+    #expect(week.activity.count == 7)
+    #expect(week.activity.map(\.words).reduce(0, +) == 3)
+    #expect(week.activity.last?.start == calendar.startOfDay(for: try at(3, 10, 12)))
+
+    let streak = UsageInsights([try dictation(3, 7), try dictation(3, 8), try dictation(3, 9)], calendar: calendar, now: try at(3, 9, 15))
+    #expect(streak.currentStreak == 3)
+    #expect(streak.longestStreak == 3)
+
+    // A history long enough for weekly bars still counts every week after the change.
+    let weekly = UsageInsights([try dictation(2, 1), try dictation(3, 1), try dictation(3, 15), try dictation(4, 5)],
+                               calendar: calendar, now: try at(4, 6, 12))
+    #expect(weekly.granularity == .weekOfYear)
+    #expect(weekly.activity.map(\.words).reduce(0, +) == 12)
+}
