@@ -24,7 +24,7 @@ public enum CorrectionLearner {
 
     /// Returns word-level fixes the user made to dictated text, skipping rewrites and ordinary word swaps.
     public static func corrections(from original: String, to edited: String) -> [LearnedCorrection] {
-        let before = tokenize(TranscriptPolisher.withoutListMarkers(original)), after = tokenize(TranscriptPolisher.withoutListMarkers(edited))
+        let before = words(TranscriptPolisher.withoutListMarkers(original)), after = words(TranscriptPolisher.withoutListMarkers(edited))
         guard !before.isEmpty, !after.isEmpty, before != after else { return [] }
         let substitutions = substitutions(before, after)
         guard substitutions.count <= max(1, before.count / 2) else { return [] }
@@ -44,6 +44,14 @@ public enum CorrectionLearner {
         return text.split(whereSeparator: \.isWhitespace)
             .map { $0.trimmingCharacters(in: edges) }
             .filter { !$0.isEmpty }
+    }
+
+    /// The tokens a correction compares, keeping a leading dot that is part of a name such as ".NET" or ".env".
+    private static func words(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace).flatMap { raw in
+            let word = tokenize(String(raw))
+            return raw.hasPrefix(".") && raw.dropFirst().first?.isLetter == true ? word.map { "." + $0 } : word
+        }
     }
 
     private static func isVocabulary(_ change: LearnedCorrection) -> Bool {
