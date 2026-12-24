@@ -114,7 +114,12 @@ private struct ToolArguments {
 
     private func bound(_ key: String, asExclusiveEnd: Bool) throws(ToolFailure) -> Date? {
         guard let text = try string(key) else { return nil }
-        if let moment = ISO8601DateFormatter().date(from: text) { return asExclusiveEnd ? moment + 1 : moment }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        // JavaScript's toISOString() sends milliseconds, so accept them as well as whole seconds.
+        if let moment = ISO8601DateFormatter().date(from: text) ?? fractional.date(from: text) {
+            return asExclusiveEnd ? moment + 1 : moment
+        }
         let localDay = ISO8601DateFormatter()
         localDay.formatOptions = [.withFullDate]
         localDay.timeZone = .current
