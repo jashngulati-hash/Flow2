@@ -38,4 +38,6 @@ import Testing
     #expect(CorrectionLearner.corrections(from: "add envy", to: "add .env").isEmpty)
     #expect(CorrectionLearner.corrections(from: "open the .net site", to: "open the .NET site")
         == [LearnedCorrection(heard: ".net", corrected: ".NET")])
+    #expect(CorrectionLearner.corrections(from: "I write dotnet apps", to: "I write .NET apps")
+        == [LearnedCorrection(heard: "dotnet", corrected: ".NET")])
 }
