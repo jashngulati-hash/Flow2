@@ -152,6 +152,20 @@ private final class FailingDictation {
     #expect(dictation.store.list().isEmpty)
 }
 
+@Test @MainActor func dictationShortcutDuringTheSendQuestionKeepsTheRecording() async throws {
+    let dictation = try FailingDictation(duration: DictationLimits.confirmationDuration + 60)
+    dictation.model.settings.saveHistory = false
+    try dictation.start()
+    guard case .asking(.send) = dictation.model.phase else { Issue.record("Expected the send question"); return }
+
+    dictation.model.toggleRecording()
+    guard case .asking(.send) = dictation.model.phase else { Issue.record("The shortcut answered the send question"); return }
+    #expect(dictation.hasTemporaryAudio)
+
+    dictation.model.answerQuestion(false)
+    #expect(dictation.model.canRetryFailure && dictation.hasTemporaryAudio)
+}
+
 @Test @MainActor func quittingKeepsATranscribingDictationUnlessHistoryIsOff() async throws {
     let kept = try FailingDictation()
     try kept.start()

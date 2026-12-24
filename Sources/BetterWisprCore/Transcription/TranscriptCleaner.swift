@@ -14,6 +14,8 @@ public enum TranscriptCleaner {
         "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
         "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
     ]
+    /// Spoken line breaks a speaker repeats on purpose, as "new line new line" asks for a blank line.
+    private static let repeatableCommands: Set<[String]> = [["new", "line"], ["next", "line"], ["new", "paragraph"], ["next", "paragraph"]]
     private static let repairCues: [[String]] = [["sorry"], ["no"], ["wait"], ["oops"], ["actually"], ["i", "mean"]]
     private static let correctingCues: Set<[String]> = [["no"], ["i", "mean"]]
     private static let subjectPronouns: Set<String> = ["i", "we", "you", "he", "she", "it", "they"]
@@ -29,7 +31,7 @@ public enum TranscriptCleaner {
         let ranges = text.ranges(of: /[\p{L}\p{M}\p{N}_'’-]+/)
         let ends = ranges.dropFirst().map(\.lowerBound) + [text.endIndex]
         let tokens = zip(ranges, ends).map { Token(word: String(text[$0]), trailing: String(text[$0.upperBound..<$1])) }
-        let spoken = tokens.map(\.word).filter { !fillers.contains($0.lowercased()) }.joined(separator: " ")
+        let spoken = tokens.map(\.word).filter { !isFiller($0.lowercased()) }.joined(separator: " ")
         guard isEnglish(spoken, language: language) else { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
         let leading = text[..<(ranges.first?.lowerBound ?? text.endIndex)]
         let rebuilt = String(leading) + destutter(dropRepairs(dropFillers(tokens))).map { $0.word + $0.trailing }.joined()
@@ -81,8 +83,13 @@ public enum TranscriptCleaner {
     private static func fillerLength(_ tokens: [Token], at index: Int, after previous: String?) -> Int {
         let word = tokens[index].word.lowercased()
         let followsNumber = index > 0 && tokens[index - 1].word.allSatisfy(\.isNumber)
-        if fillers.contains(word), !(word == "mm" && followsNumber) { return 1 }
+        if isFiller(word), !(word.allSatisfy { $0 == "m" } && followsNumber) { return 1 }
         return isSetOffYouKnow(tokens, at: index, after: previous) ? 2 : 0
+    }
+
+    /// A filled pause, including drawn-out spellings such as "ummm", "uhhh", "hmmm", "mmmm" or "errr", but not the word "err".
+    private static func isFiller(_ word: String) -> Bool {
+        fillers.contains(word) || word.wholeMatch(of: /u+h+m*|u+m+|h+m+|m{2,}|e+r{3,}|e+r+m+/) != nil
     }
 
     private static func isSetOffYouKnow(_ tokens: [Token], at index: Int, after previous: String?) -> Bool {
@@ -158,6 +165,7 @@ public enum TranscriptCleaner {
             && span.dropLast().allSatisfy { $0.trailing.allSatisfy(\.isWhitespace) }
             && !span.contains { isProtected($0.word.lowercased(), single: n == 1) }
             && !(n == 2 && isEmphasis(tokens, at: i))
+            && !repeatableCommands.contains(tokens[i..<i + n].map { $0.word.lowercased() })
     }
 
     /// "more and more and more" repeats "more and" for emphasis, unlike the restart in "and then and then".

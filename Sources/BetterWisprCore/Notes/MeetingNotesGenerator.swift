@@ -174,6 +174,10 @@ struct NotesDraft: Decodable, Sendable {
         if text.hasPrefix("```"), text.hasSuffix("```"), let newline = text.firstIndex(of: "\n") {
             text = String(text[text.index(after: newline)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        // API and CLI models sometimes wrap the object in a sentence or a fence after a preamble.
+        if !text.hasPrefix("{"), let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close {
+            text = String(text[open...close])
+        }
         guard let draft = try? JSONDecoder().decode(Self.self, from: Data(text.utf8)),
               !draft.overview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw MeetingNotesError.unavailable(L10n.tr("The model returned notes BetterWispr couldn’t read. Try again or choose another notes model."))
@@ -182,9 +186,21 @@ struct NotesDraft: Decodable, Sendable {
     }
 
     static func merged(_ drafts: [NotesDraft]) -> NotesDraft {
-        NotesDraft(title: drafts[0].title, overview: drafts.map(\.overview).filter { !$0.isEmpty }.joined(separator: " "),
+        NotesDraft(title: drafts.map(\.title).first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? "",
+                   overview: drafts.map(\.overview).filter { !$0.isEmpty }.joined(separator: " "),
                    keyPoints: drafts.flatMap(\.keyPoints), decisions: drafts.flatMap(\.decisions),
                    actionItems: drafts.flatMap(\.actionItems), generatedWith: drafts[0].generatedWith)
+    }
+}
+
+extension NotesDraft {
+    /// Reads a missing or null list as empty, so one omitted field doesn't throw away the rest of the notes.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func list(_ key: CodingKeys) throws -> [String] { try container.decodeIfPresent([String].self, forKey: key) ?? [] }
+        self.init(title: try container.decodeIfPresent(String.self, forKey: .title) ?? "",
+                  overview: try container.decodeIfPresent(String.self, forKey: .overview) ?? "",
+                  keyPoints: try list(.keyPoints), decisions: try list(.decisions), actionItems: try list(.actionItems))
     }
 }
 
@@ -401,9 +417,9 @@ enum NotesWriter {
         try Task.checkCancellation()
         var result = GeneratedMeetingNotes(
             title: clean(generated.title),
-            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: generated.keyPoints.compactMap(nonEmpty),
-                                    decisions: generated.decisions.compactMap(listItem),
-                                    actionItems: generated.actionItems.compactMap(listItem).map { ActionItem(text: $0) }))
+            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: distinct(generated.keyPoints.compactMap(keyPoint)),
+                                    decisions: distinct(generated.decisions.compactMap(listItem)),
+                                    actionItems: distinct(generated.actionItems.compactMap(listItem)).map { ActionItem(text: $0) }))
         result.summary.modelName = generated.generatedWith
         return result
     }
@@ -412,13 +428,32 @@ enum NotesWriter {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Trims an item and drops a bullet, number or checkbox the model wrote itself, because the notes add their own markers.
     private static func nonEmpty(_ text: String) -> String? {
-        let text = clean(text)
+        let text = clean(clean(text).replacing(/^(?:[-*•–]\s+|\d{1,2}[.)]\s+)?(?:\[[ xX]?\]\s*)?/, with: ""))
         return text.isEmpty ? nil : text
     }
 
-    /// Drops filler such as "None" or "No decisions were made" that small models write instead of an empty list.
-    private static func listItem(_ text: String) -> String? {
-        nonEmpty(text).flatMap { $0.contains(/^(none|n\/a|nothing)\b(?! of\b)|^no (explicit |final |clear |specific )?(decisions?|action items?|tasks?|follow-ups?)\b/.ignoresCase()) ? nil : $0 }
+    /// A key point, unless it only says there is none.
+    private static func keyPoint(_ text: String) -> String? {
+        nonEmpty(text).flatMap { $0.wholeMatch(of: /(?i)(?:none|n\/a|not applicable|nothing)\W*/) == nil ? $0 : nil }
     }
+
+    /// Keeps the first of items that differ only in case, spacing or a closing mark, which merged drafts of long meetings often repeat.
+    private static func distinct(_ items: [String]) -> [String] {
+        var seen: Set<String> = []
+        return items.filter { item in
+            let words = item.lowercased().replacing(/[.!?;:,]+\z/, with: "").split(whereSeparator: \.isWhitespace)
+            return seen.insert(words.joined(separator: " ")).inserted
+        }
+    }
+
+    /// Drops filler such as "None" or "No decisions were made" that small models write instead of an empty list, after any list marker.
+    private static func listItem(_ text: String) -> String? {
+        nonEmpty(text).flatMap { $0.contains(filler) ? nil : $0 }
+    }
+
+    /// "None", "N/A", "Not applicable", "Nothing was decided", "There were no action items" or "No decision was made on pricing",
+    /// but not real items such as "None of the vendors will be renewed", "Nothing ships until QA signs off" or "No tasks move to Q3".
+    private static var filler: Regex<Substring> { /^(?:(?:none|n\/a|not applicable)\b(?! of\b)|nothing\W*$|nothing (?:(?:was|were|has been|is) )?(?:explicitly |specifically )?(?:decided|agreed|assigned|noted|planned|to report|of note)\b|(?:there (?:were|was|are|is) )?no (?:explicit |final |clear |specific |formal )?(?:decisions?|action items?|tasks?|follow-ups?)(?:\W*$|[ ,.;:](?:\W*)(?:was|were|made|on|for|regarding|about|assigned|identified|recorded|reached|taken|at|yet|explicitly|have|has|discussed|noted|mentioned|from|in|during|beyond)\b))/.ignoresCase() }
 }

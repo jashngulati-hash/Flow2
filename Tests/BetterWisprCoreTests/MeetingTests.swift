@@ -215,6 +215,44 @@ import Testing
     #expect(notes.summary.actionItems.map(\.text) == ["Me: send the deck"])
 }
 
+@Test func notesWriterDropsModelWrittenListMarkersAndRepeatedItems() async throws {
+    let model = MarkedNotesModel()
+    let notes = try await NotesWriter.write(parts: ["Me: " + String(repeating: "one ", count: 1000), "Them: " + String(repeating: "two ", count: 1000)], notes: "", model: model) { _, _ in }
+
+    #expect(notes.summary.keyPoints == ["Launch moves to Friday", "Budget stays at 3.5 hours of QA"])
+    #expect(notes.summary.decisions == ["Ship on Friday"])
+    #expect(notes.summary.actionItems.map(\.text) == ["Priya: send the deck", "Me: book the room", "Update -5 test"])
+    var meeting = Meeting(modelName: "Parakeet", language: "en")
+    meeting.summary = notes.summary
+    #expect(!meeting.markdown.contains("- - "))
+    #expect(!meeting.markdown.contains("[ ] [ ]"))
+}
+
+@Test func notesWriterDropsSaidNothingFillerButKeepsRealItemsThatStartTheSameWay() async throws {
+    let draft = NotesDraft(title: "Sync", overview: "We met.",
+                           keyPoints: ["None", "Nothing ships until QA signs off", "No decision was made on pricing"],
+                           decisions: ["There were no decisions.", "Nothing was decided.", "Not applicable", "No new hires until March",
+                                       "No tasks move to Q3 without Dana's approval", "None of the vendors will be renewed",
+                                       "No new tasks this sprint", "Raise prices 10%", "Raise prices $10"],
+                           actionItems: ["No action items were assigned", "No follow-ups", "Dana: approve the Q3 list"])
+    let notes = try await NotesWriter.write(parts: ["Me: Ship it."], notes: "", model: FixedNotesModel(draft: draft)) { _, _ in }
+
+    #expect(notes.summary.keyPoints == ["Nothing ships until QA signs off", "No decision was made on pricing"])
+    #expect(notes.summary.decisions == ["No new hires until March", "No tasks move to Q3 without Dana's approval", "None of the vendors will be renewed",
+                                        "No new tasks this sprint", "Raise prices 10%", "Raise prices $10"])
+    #expect(notes.summary.actionItems.map(\.text) == ["Dana: approve the Q3 list"])
+}
+
+@Test func notesDraftReadsAWrappedObjectAndTreatsMissingListsAsEmpty() throws {
+    let draft = try NotesDraft.decode(#"Here are the notes: {"title":"Launch","overview":"We set a date.","keyPoints":["Friday"],"decisions":null} Hope that helps."#)
+    #expect(draft.title == "Launch")
+    #expect(draft.keyPoints == ["Friday"])
+    #expect(draft.decisions.isEmpty)
+    #expect(draft.actionItems.isEmpty)
+    #expect(throws: MeetingNotesError.self) { try NotesDraft.decode(#"{"title":"Launch","keyPoints":[]}"#) }
+    #expect(throws: MeetingNotesError.self) { try NotesDraft.decode("I could not write notes.") }
+}
+
 @Test func notesWriterIncludesTheEndOfLongPersonalNotes() async throws {
     let model = FakeNotesModel()
     let thoughts = String(repeating: "Discuss the launch plan. ", count: 500) + "Final decision: ship next Monday."
@@ -376,6 +414,24 @@ private actor CopyingNotesModel: NotesLanguageModel {
         return NotesDraft(title: markers.first ?? "", overview: "Covered \(markers.joined(separator: ", ")).",
                           keyPoints: markers, decisions: markers.map { "Decided \($0)" }, actionItems: markers.map { "Do \($0)" })
     }
+}
+
+/// Writes the list markers and per-chunk repeats small models produce when long meetings are drafted in parts.
+private actor MarkedNotesModel: NotesLanguageModel {
+    func respond(to prompt: String) -> String { "- condensed" }
+
+    func draft(_ prompt: String) -> NotesDraft {
+        NotesDraft(title: "Launch", overview: "We planned the launch.",
+                   keyPoints: ["- Launch moves to Friday", "• launch moves to Friday.", "Budget stays at 3.5 hours of QA"],
+                   decisions: ["1. Ship on Friday", "2) ship on friday", "- None"],
+                   actionItems: ["- [ ] Priya: send the deck", "[x] Me: book the room", "* No action items", "Update -5 test", "priya: send the deck!"])
+    }
+}
+
+private struct FixedNotesModel: NotesLanguageModel {
+    let draft: NotesDraft
+    func respond(to prompt: String) -> String { "- condensed" }
+    func draft(_ prompt: String) -> NotesDraft { draft }
 }
 
 private actor FakeNotesModel: NotesLanguageModel {

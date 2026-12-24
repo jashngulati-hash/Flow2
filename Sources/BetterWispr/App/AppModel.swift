@@ -671,6 +671,8 @@ final class AppModel {
 
     private func startRecording(held: Bool, formatting: Bool = false) {
         guard !isBusy else { return }
+        // The shortcut neither approves an upload nor declines it, which would drop the recording while history is off.
+        if case .asking(.send) = phase { playFeedback(.attention); return }
         answerQuestion(false)
         cancelledRecording = nil
         failedRecording = nil
