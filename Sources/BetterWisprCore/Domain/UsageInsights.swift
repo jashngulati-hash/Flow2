@@ -81,16 +81,17 @@ public struct UsageInsights: Equatable, Sendable {
     /// Summarizes the saved dictations inside `period`; dictations saved before 0.1.1 have no app and are left out of `apps`.
     public init(_ history: [Transcript], period: InsightsPeriod = .allTime, calendar: Calendar = .current, now: Date = .now) {
         let today = calendar.startOfDay(for: now)
-        let end = calendar.date(byAdding: .day, value: 1, to: today) ?? now
+        let end = calendar.dateInterval(of: .day, for: today)?.end ?? now
         self.period = period
         activeDates = Set(history.map { calendar.startOfDay(for: $0.createdAt) })
         if let days = period.days {
-            start = calendar.date(byAdding: .day, value: 1 - days, to: today) ?? today
+            // Days that begin at 01:00 after a midnight clock change would otherwise shift `start` off midnight.
+            start = calendar.date(byAdding: .day, value: 1 - days, to: today).map(calendar.startOfDay) ?? today
             previous = UsageTotals()
         } else {
             start = min(activeDates.min() ?? today, today)
         }
-        let previousStart = period.days.flatMap { calendar.date(byAdding: .day, value: -$0, to: start) } ?? start
+        let previousStart = period.days.flatMap { calendar.date(byAdding: .day, value: -$0, to: start).map(calendar.startOfDay) } ?? start
         let span = calendar.dateComponents([.day], from: start, to: today).day ?? 0
         granularity = span <= 31 ? .day : span <= 182 ? .weekOfYear : .month
 
@@ -130,7 +131,8 @@ public struct UsageInsights: Equatable, Sendable {
         var bucket = bucketStart(start, calendar)
         while bucket <= today {
             activity.append(Bucket(start: bucket, words: wordsByBucket[bucket] ?? 0))
-            guard let next = calendar.date(byAdding: granularity, value: 1, to: bucket) else { break }
+            // The bucket's own end, not adding one unit, so a day that starts at 01:00 doesn't shift every later bucket.
+            guard let next = calendar.dateInterval(of: granularity, for: bucket)?.end, next > bucket else { break }
             bucket = next
         }
         (currentStreak, longestStreak) = Self.streaks(activeDates, calendar: calendar, today: today)
@@ -154,13 +156,15 @@ public struct UsageInsights: Equatable, Sendable {
 
     /// A streak still counts today until the day ends without a dictation.
     static func streaks(_ days: Set<Date>, calendar: Calendar, today: Date) -> (current: Int, longest: Int) {
-        func previous(_ day: Date) -> Date { calendar.date(byAdding: .day, value: -1, to: day) ?? day }
+        // Steps by day starts, which aren't always 24 hours or a calendar day apart at 00:00 when a clock change skips midnight.
+        func previous(_ day: Date) -> Date { calendar.startOfDay(for: day.addingTimeInterval(-1)) }
+        func next(_ day: Date) -> Date { calendar.dateInterval(of: .day, for: day)?.end ?? day }
         func run(endingAt day: Date) -> Int {
             var length = 0, day = day
             while days.contains(day) { length += 1; day = previous(day) }
             return length
         }
-        let longest = days.filter { !days.contains(calendar.date(byAdding: .day, value: 1, to: $0) ?? $0) }
+        let longest = days.filter { !days.contains(next($0)) }
             .map(run(endingAt:)).max() ?? 0
         return (max(run(endingAt: today), run(endingAt: previous(today))), longest)
     }
