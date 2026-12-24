@@ -24,7 +24,8 @@ public enum CorrectionLearner {
 
     /// Returns word-level fixes the user made to dictated text, skipping rewrites and ordinary word swaps.
     public static func corrections(from original: String, to edited: String) -> [LearnedCorrection] {
-        let before = tokenize(TranscriptPolisher.withoutListMarkers(original)), after = tokenize(TranscriptPolisher.withoutListMarkers(edited))
+        let before = tokenize(TranscriptPolisher.withoutListMarkers(original), keepingLeadingDot: true)
+        let after = tokenize(TranscriptPolisher.withoutListMarkers(edited), keepingLeadingDot: true)
         guard !before.isEmpty, !after.isEmpty, before != after else { return [] }
         let substitutions = substitutions(before, after)
         guard substitutions.count <= max(1, before.count / 2) else { return [] }
@@ -39,10 +40,15 @@ public enum CorrectionLearner {
         commonWords.contains(phrase.lowercased())
     }
 
-    static func tokenize(_ text: String) -> [String] {
+    /// Splits text into words without surrounding punctuation; `keepingLeadingDot` keeps the dot of names like ".NET".
+    static func tokenize(_ text: String, keepingLeadingDot: Bool = false) -> [String] {
         let edges = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_")).inverted
         return text.split(whereSeparator: \.isWhitespace)
-            .map { $0.trimmingCharacters(in: edges) }
+            .map { word in
+                let core = word.trimmingCharacters(in: edges)
+                let dotted = keepingLeadingDot && word.hasPrefix(".") && !word.hasPrefix("..") && word.dropFirst().first?.isLetter == true
+                return dotted && !core.isEmpty ? "." + core : core
+            }
             .filter { !$0.isEmpty }
     }
 

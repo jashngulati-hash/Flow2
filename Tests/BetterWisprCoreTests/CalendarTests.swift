@@ -176,3 +176,15 @@ private func event(_ id: String, from start: TimeInterval, to end: TimeInterval,
     #expect(platform("https://notzoom.us/j/1") == nil)
     #expect(platform(nil) == nil)
 }
+
+@Test func theSameInviteInTwoCalendarsGetsTwoColumns() {
+    var work = event("uid-1", from: 0, to: 60); work.calendarID = "work"
+    var home = event("uid-1", from: 0, to: 60); home.calendarID = "home"
+    let columns = CalendarLayout.columns([work, home])
+
+    #expect(work.id == home.id)
+    #expect(work.occurrenceID != home.occurrenceID)
+    #expect(columns.count == 2)
+    #expect(Set(columns.values.map(\.index)) == [0, 1])
+    #expect(columns.values.allSatisfy { $0.count == 2 })
+}

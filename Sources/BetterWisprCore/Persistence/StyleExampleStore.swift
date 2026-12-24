@@ -48,7 +48,7 @@ public struct StyleExampleStore: Sendable {
     /// Returns no examples when nothing was saved yet; throws for a file it can't read so the caller leaves it alone.
     public func load() throws -> StyleExamples {
         guard FileManager.default.fileExists(atPath: url.path) else { return StyleExamples() }
-        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        let file = try VersionedFile.decode(File.self, from: url)
         guard file.version == 1 else { throw StoreError.unsupportedVersion(file.version) }
         return file.examples
     }

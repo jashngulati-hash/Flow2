@@ -289,3 +289,18 @@ private func continuation(in text: String) -> Int? {
     #expect((unknown["error"] as? [String: Any])?["code"] as? Int == -32601)
     #expect(try code(#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"delete_meeting"}}"#) == -32602)
 }
+
+@Test func dateTimeFiltersAcceptFractionalSecondsLikeJavaScriptSends() throws {
+    let workspace = Workspace()
+    defer { try? FileManager.default.removeItem(at: workspace.root) }
+    try workspace.connectedApps(true)
+    try workspace.meetings.save(try meeting("Early", at: "2026-10-14T08:00:00Z"))
+    try workspace.meetings.save(try meeting("Late", at: "2026-10-14T12:00:00Z"))
+
+    let before = try workspace.call("list_meetings", ["to": "2026-10-14T09:00:00.000Z"])
+    #expect(!before.isError)
+    #expect(before.text.contains("Early") && !before.text.contains("Late"))
+    let after = try workspace.call("list_meetings", ["from": "2026-10-14T11:59:59.500Z"])
+    #expect(!after.isError)
+    #expect(after.text.contains("Late") && !after.text.contains("Early"))
+}

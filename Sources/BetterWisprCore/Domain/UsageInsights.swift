@@ -130,7 +130,9 @@ public struct UsageInsights: Equatable, Sendable {
         var bucket = bucketStart(start, calendar)
         while bucket <= today {
             activity.append(Bucket(start: bucket, words: wordsByBucket[bucket] ?? 0))
-            guard let next = calendar.date(byAdding: granularity, value: 1, to: bucket) else { break }
+            // Step to the end of this bucket rather than adding a unit: where a clock change skips
+            // midnight, adding a day lands on 01:00 and no later bucket matches the stored keys.
+            guard let next = calendar.dateInterval(of: granularity, for: bucket)?.end, next > bucket else { break }
             bucket = next
         }
         (currentStreak, longestStreak) = Self.streaks(activeDates, calendar: calendar, today: today)
@@ -154,13 +156,18 @@ public struct UsageInsights: Equatable, Sendable {
 
     /// A streak still counts today until the day ends without a dictation.
     static func streaks(_ days: Set<Date>, calendar: Calendar, today: Date) -> (current: Int, longest: Int) {
-        func previous(_ day: Date) -> Date { calendar.date(byAdding: .day, value: -1, to: day) ?? day }
+        // Step from midday so a day that starts at 01:00 after a clock change still lands on its own start.
+        func step(_ day: Date, _ value: Int) -> Date {
+            calendar.date(byAdding: .day, value: value, to: day.addingTimeInterval(12 * 60 * 60))
+                .map(calendar.startOfDay(for:)) ?? day
+        }
+        func previous(_ day: Date) -> Date { step(day, -1) }
         func run(endingAt day: Date) -> Int {
             var length = 0, day = day
             while days.contains(day) { length += 1; day = previous(day) }
             return length
         }
-        let longest = days.filter { !days.contains(calendar.date(byAdding: .day, value: 1, to: $0) ?? $0) }
+        let longest = days.filter { !days.contains(step($0, 1)) }
             .map(run(endingAt:)).max() ?? 0
         return (max(run(endingAt: today), run(endingAt: previous(today))), longest)
     }

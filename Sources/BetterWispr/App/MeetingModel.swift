@@ -104,7 +104,9 @@ final class MeetingModel {
             writableAskStore = askStore
         } catch {
             let unreadable = L10n.tr("%@ couldn’t be read and was left untouched, so new questions about all meetings won’t be saved.", String(askStore.url.path))
-            message = [message, unreadable].compactMap { $0 }.joined(separator: " ")
+            // A file from a newer BetterWispr also says to update, rather than looking corrupt.
+            let newer = error is StoreError ? error.localizedDescription : nil
+            message = [message, unreadable, newer].compactMap { $0 }.joined(separator: " ")
         }
         recorder.onChunk = { [weak self] in self?.enqueue($0) }
         recorder.onLevels = { [weak self] in self?.receive($0) }

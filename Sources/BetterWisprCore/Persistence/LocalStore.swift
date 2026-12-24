@@ -18,7 +18,7 @@ public struct LocalStore: Sendable {
 
     public func load() throws -> SavedState {
         guard FileManager.default.fileExists(atPath: stateURL.path) else { return SavedState() }
-        let state = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: stateURL))
+        let state = try VersionedFile.decode(SavedState.self, from: stateURL)
         guard state.version == 1 else { throw StoreError.unsupportedVersion(state.version) }
         return state
     }
@@ -30,6 +30,20 @@ public struct LocalStore: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(state).write(to: stateURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stateURL.path)
+    }
+}
+
+enum VersionedFile {
+    private struct Header: Decodable { var version: Int? }
+
+    /// Reads the version before the rest, so a file from a newer BetterWispr whose layout changed is reported as
+    /// needing an update instead of failing to decode as if it were corrupt.
+    static func decode<T: Decodable>(_ type: T.Type, from url: URL) throws -> T {
+        let data = try Data(contentsOf: url)
+        if let version = (try? JSONDecoder().decode(Header.self, from: data))?.version, version != 1 {
+            throw StoreError.unsupportedVersion(version)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
     }
 }
 
