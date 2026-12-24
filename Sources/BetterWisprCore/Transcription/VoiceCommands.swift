@@ -8,6 +8,19 @@ public enum VoiceCommands {
     private static let nounMarkers: Set<String> = ["a", "an", "the", "this", "that", "oxford", "serial"]
     private static let requests: Set<String> = ["add", "insert", "put"]
     private static let apologies: Set<String> = ["sorry", "oops", "wait"]
+    private static let possessives: Set<String> = ["my", "our", "your", "his", "her", "its", "their", "whose", "brand", "whole", "entire"]
+    /// Words that make "scratch that" or "strike that" ordinary speech, as in "I need to scratch that itch" or "we should strike that deal".
+    /// Words that make "scratch that" or "strike that" ordinary speech, as in "I need to scratch that itch" or "we should strike that deal".
+    private static let verbCues: Set<String> = [
+        "to", "will", "would", "should", "shall", "can", "could", "must", "might", "may", "gonna", "wanna", "let's", "let’s",
+        "i'll", "we'll", "you'll", "they'll", "i’ll", "we’ll", "you’ll", "they’ll",
+        "don't", "didn't", "won't", "can't", "don’t", "didn’t", "won’t", "can’t", "not", "never",
+    ]
+    /// Words that only name a kind of period, so "the trial period" or "a grace period" at the end of a dictation keep the word.
+    private static let periodKinds: Set<String> = [
+        "trial", "grace", "probation", "probationary", "cooling-off", "honeymoon", "notice", "waiting", "billing", "warranty",
+        "introductory", "evaluation", "settling", "lock-up", "lockup", "blackout", "accounting", "fiscal", "reporting", "transition",
+    ]
 
     private static let alwaysPunctuation: [([String], String)] = [
         (["exclamation", "mark"], "!"), (["exclamation", "point"], "!"), (["exclamatory", "mark"], "!"), (["question", "mark"], "?"),
@@ -71,7 +84,7 @@ public enum VoiceCommands {
             if !requested, nounMarkers.contains(key(j - 1)) { return nil }
             if let (words, symbol) = alwaysPunctuation.first(where: { matches($0.0, at: j) }) { return (symbol, words.count) }
             let isLast = tokens[(j + 1)...].allSatisfy { $0.trimmingCharacters(in: edgePunctuation).isEmpty }
-            if let (words, symbol) = requestedPunctuation.first(where: { matches($0.0, at: j) }), requested || (isLast && words == ["period"]) {
+            if let (words, symbol) = requestedPunctuation.first(where: { matches($0.0, at: j) }), requested || (isLast && words == ["period"] && !periodKinds.contains(key(j - 1)) && !possessives.contains(key(j - 1))) {
                 return (symbol, words.count)
             }
             return nil
@@ -93,7 +106,7 @@ public enum VoiceCommands {
                 continue
             }
 
-            if ["new", "next"].contains(k), ["line", "paragraph"].contains(key(i + 1)), !nounMarkers.contains(key(i - 1)) {
+            if ["new", "next"].contains(k), ["line", "paragraph"].contains(key(i + 1)), !nounMarkers.contains(key(i - 1)), !possessives.contains(key(i - 1)) {
                 trimTrailing("")
                 out += key(i + 1) == "line" ? "\n" : "\n\n"
                 capitalizeNext = true
@@ -102,6 +115,7 @@ public enum VoiceCommands {
             }
 
             let forced = ["scratch", "strike"].contains(k) && key(i + 1) == "that"
+                && (endsSetOff(i - 1) || !verbCues.contains(key(i - 1))) && !["off", "out", "from", "through"].contains(key(i + 2))
             let setOff = ["remove", "delete", "undo", "cancel"].contains(k) && key(i + 1) == "that"
                 && endsSetOff(i - 1) && (i + 2 == tokens.count || endsSetOff(i + 1))
             if forced || setOff {

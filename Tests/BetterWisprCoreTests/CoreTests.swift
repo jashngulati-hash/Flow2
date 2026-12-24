@@ -361,6 +361,31 @@ func standaloneModifiersRoundTripThroughSettings(keyCode: UInt32) throws {
     #expect(VoiceCommands.apply("dash") == "–")
 }
 
+@Test func voiceCommandsLeaveOrdinaryPhrasesThatSoundLikeCommands() {
+    #expect(VoiceCommands.apply("I need to scratch that itch") == "I need to scratch that itch")
+    #expect(VoiceCommands.apply("We should strike that deal") == "We should strike that deal")
+    #expect(VoiceCommands.apply("Please scratch that off the list") == "Please scratch that off the list")
+    #expect(VoiceCommands.apply("Let's extend the trial period") == "Let's extend the trial period")
+    #expect(VoiceCommands.apply("It falls inside our grace period") == "It falls inside our grace period")
+    #expect(VoiceCommands.apply("Check out our new line of shoes") == "Check out our new line of shoes")
+    #expect(VoiceCommands.apply("Ship it today, scratch that, tomorrow") == "Tomorrow")
+    #expect(VoiceCommands.apply("I need to, scratch that, we need to ship") == "We need to ship")
+    #expect(VoiceCommands.apply("see you tomorrow period") == "see you tomorrow.")
+    #expect(VoiceCommands.apply("Thanks new line new line Bye") == "Thanks\n\nBye")
+    #expect(VoiceCommands.apply("Thanks for your time period") == "Thanks for your time.")
+    #expect(VoiceCommands.apply("See you at lunch period") == "See you at lunch.")
+    #expect(VoiceCommands.apply("Thank you scratch that thanks a lot") == "Thanks a lot")
+}
+
+@Test func cleanerKeepsRepeatedLineBreaksAndDropsDrawnOutFillers() {
+    #expect(VoiceCommands.apply(TranscriptCleaner.clean("Thanks new line new line Bye", language: "en")) == "Thanks\n\nBye")
+    #expect(TranscriptCleaner.clean("Ummm, I think so", language: "en") == "I think so")
+    #expect(TranscriptCleaner.clean("We can hmmm ship it uhhh Friday", language: "en") == "We can ship it Friday")
+    #expect(TranscriptCleaner.clean("To err is human", language: "en") == "To err is human")
+    #expect(TranscriptCleaner.clean("Cut it to 12 mmm wide", language: "en") == "Cut it to 12 mmm wide")
+    #expect(TranscriptCleaner.clean("and then and then we left", language: "en") == "and then we left")
+}
+
 @Test func vocabularyTeachesMisheardVoiceCommands() {
     let entries = [VocabularyEntry(phrase: "Kocia Mark", replacement: "question mark"),
                    VocabularyEntry(phrase: "Hai fun", replacement: "hyphen"),
