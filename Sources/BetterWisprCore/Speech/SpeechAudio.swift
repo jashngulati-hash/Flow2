@@ -12,7 +12,19 @@ enum SpeechAudio {
         let duration = Double(file.length) / file.processingFormat.sampleRate
         guard duration.isFinite, duration > 0 else { throw SpeechError.emptyAudio }
         // ponytail: fixed 125 s chunks (25 s for Sarvam) can split a word at each cut; cut at quiet points with MediaAudio.cut if boundary errors matter.
-        return stride(from: 0.0, to: duration, by: seconds).map { $0..<min(duration, $0 + seconds) }
+        return ranges(duration: duration, seconds: seconds)
+    }
+
+    /// Splits `duration` into pieces of at most `seconds`. A last piece under a second, which a server can reject as
+    /// too short and so fail the whole dictation, is avoided by sharing the last two pieces evenly instead.
+    nonisolated static func ranges(duration: Double, seconds: Double, shortest: Double = 1) -> [Range<Double>] {
+        var ranges = stride(from: 0.0, to: duration, by: seconds).map { $0..<min(duration, $0 + seconds) }
+        if ranges.count > 1, let last = ranges.last, last.upperBound - last.lowerBound < shortest {
+            let start = ranges[ranges.count - 2].lowerBound, middle = (start + duration) / 2
+            ranges.removeLast(2)
+            ranges += [start..<middle, middle..<duration]
+        }
+        return ranges
     }
 
     /// Reads one stretch from disk, so a long recording is never held in memory whole.
