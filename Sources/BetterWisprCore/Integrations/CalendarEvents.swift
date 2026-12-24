@@ -34,6 +34,8 @@ public struct CalendarEvent: Equatable, Sendable {
     public var attendees: [String]
     public var videoURL: URL?
     public var calendarTitle: String
+    /// The calendar holding this copy of the event; one invite can show up in several calendars with the same `id`.
+    public var calendarID: String
     /// The calendar's color as sRGB components, when Calendar gives one.
     public var calendarColor: SIMD3<Double>?
     /// Everyone on the invite, including the user and the organizer, organizer first.
@@ -43,8 +45,9 @@ public struct CalendarEvent: Equatable, Sendable {
 
     public init(id: String, title: String, start: Date, end: Date, isAllDay: Bool = false, isAttending: Bool = true, attendees: [String] = [],
                 videoURL: URL? = nil, calendarTitle: String = "", calendarColor: SIMD3<Double>? = nil, guests: [CalendarGuest] = [],
-                location: String = "", notes: String = "") {
+                location: String = "", notes: String = "", calendarID: String = "") {
         self.id = id
+        self.calendarID = calendarID
         self.title = title
         self.start = start
         self.end = end
@@ -78,7 +81,9 @@ public struct CalendarEvent: Equatable, Sendable {
     }
 
     /// Identifies one occurrence, since every occurrence of a repeating event shares `id`.
-    public var occurrenceID: String { "\(id)@\(start.timeIntervalSinceReferenceDate)" }
+    public var occurrenceID: String {
+        "\(id)@\(start.timeIntervalSinceReferenceDate)" + (calendarID.isEmpty ? "" : "@\(calendarID)")
+    }
 
     /// Whether any part of the event falls in `interval`; an event with no duration counts at its start.
     public func occurs(in interval: DateInterval) -> Bool {
@@ -228,7 +233,8 @@ extension CalendarEvent {
             calendarColor: event.calendar?.cgColor.flatMap(Self.sRGB),
             guests: Self.guests(of: event),
             location: event.location?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            notes: event.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            notes: event.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            calendarID: event.calendar?.calendarIdentifier ?? ""
         )
     }
 
