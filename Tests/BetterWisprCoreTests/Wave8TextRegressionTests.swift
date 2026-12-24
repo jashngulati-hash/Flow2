@@ -33,4 +33,9 @@ import Testing
     // Learning "env" → ".env" would make a later "open .env" come out as "open ..env".
     #expect(CorrectionLearner.corrections(from: "copy the env file", to: "copy the .env file").isEmpty)
     #expect(CorrectionLearner.corrections(from: "built on asp net", to: "built on asp .NET").isEmpty)
+    #expect(CorrectionLearner.corrections(from: "built on net", to: "built on .NET Core").isEmpty)
+    #expect(CorrectionLearner.corrections(from: "source the env file", to: "source the .envrc file").isEmpty)
+    #expect(CorrectionLearner.corrections(from: "add envy", to: "add .env").isEmpty)
+    #expect(CorrectionLearner.corrections(from: "open the .net site", to: "open the .NET site")
+        == [LearnedCorrection(heard: ".net", corrected: ".NET")])
 }
