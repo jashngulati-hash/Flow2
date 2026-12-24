@@ -122,7 +122,13 @@ struct CapsuleView: View {
                 controls
                     .transition(swap)
             } else {
+                // The toolbar shows only on pointer hover, so VoiceOver gets its two actions here.
                 Color.clear.frame(width: 36, height: 6)
+                    .accessibilityElement()
+                    .accessibilityLabel(L10n.tr("Start dictation"))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default) { model.toggleRecording() }
+                    .accessibilityAction(named: L10n.tr("Start notetaker")) { model.startNotetaker() }
             }
         }
         .background {
@@ -213,6 +219,7 @@ struct CapsuleView: View {
                 .foregroundStyle(.white.opacity(0.7))
                 .fixedSize(horizontal: false, vertical: true)
                 .lineLimit(model.failure == nil ? nil : 4)
+                .help(failure.message)
             if failure.needsAccessibility {
                 Button(L10n.tr("Allow Accessibility")) {
                     model.requestAccessibility()
@@ -669,11 +676,12 @@ private struct CapsuleCountdown: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+        // Reduce Motion steps the bar once a second instead of freezing it, so the time left stays visible.
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1.0 / 30)) { context in
             GeometryReader { geometry in
                 Rectangle().fill(.white.opacity(0.18))
                 Rectangle().fill(.white.opacity(0.9))
-                    .frame(width: geometry.size.width * (reduceMotion ? 1 : max(0, min(1, deadline.timeIntervalSince(context.date) / max(duration, 0.01)))))
+                    .frame(width: geometry.size.width * max(0, min(1, deadline.timeIntervalSince(context.date) / max(duration, 0.01))))
             }
         }
             .frame(height: 3)

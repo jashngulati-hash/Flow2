@@ -554,22 +554,30 @@ private struct ShortcutRecorder: View {
         }
     }
 
+    /// An icon-only label with a 24-point hit area; the bare glyph alone is easy to miss next to the record button.
+    private func shortcutAccessory(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .labelStyle(.iconOnly)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+    }
+
     var body: some View {
         SettingRow(title, caption: caption) {
             HStack(spacing: 6) {
                 if let defaultShortcut, shortcut != defaultShortcut, !isCapturing {
-                    Button(L10n.tr("Reset to %@", String(defaultShortcut.spokenName)), systemImage: "arrow.counterclockwise") {
+                    Button {
                         stop()
                         change(defaultShortcut)
+                    } label: {
+                        shortcutAccessory(L10n.tr("Reset to %@", String(defaultShortcut.spokenName)), systemImage: "arrow.counterclockwise")
                     }
-                    .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .help(L10n.tr("Reset to %@", String(defaultShortcut.displayName)))
                     .transition(.opacity)
                 } else if defaultShortcut == nil, shortcut != nil, !isCapturing {
-                    Button(L10n.tr("Clear"), systemImage: "xmark.circle") { change(nil) }
-                    .labelStyle(.iconOnly)
+                    Button { change(nil) } label: { shortcutAccessory(L10n.tr("Clear"), systemImage: "xmark.circle") }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .help(clearHelp)

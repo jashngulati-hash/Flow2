@@ -17,8 +17,16 @@ struct SymbolTile: View {
     }
 }
 
+// A plain key instead of `@Entry`: the SwiftUI macro plugin ships only with Xcode, so `@Entry` breaks Command Line Tools builds.
+private struct AppThemeKey: EnvironmentKey {
+    static let defaultValue: AppTheme = .system
+}
+
 extension EnvironmentValues {
-    @Entry var appTheme: AppTheme = .system
+    var appTheme: AppTheme {
+        get { self[AppThemeKey.self] }
+        set { self[AppThemeKey.self] = newValue }
+    }
 }
 
 extension Color {

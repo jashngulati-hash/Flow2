@@ -257,32 +257,82 @@ public enum TranscriptChunker {
 }
 
 #if canImport(FoundationModels)
+// These conformances are written out instead of using `@Generable`/`@Guide`: the macro plugin ships only with Xcode,
+// so the macros break `swift build` on Command Line Tools. The schemas match what the macros would generate.
 @available(macOS 26.0, *)
-@Generable
-struct GeneratedNotes {
-    @Guide(description: "A short, specific title for the meeting, at most eight words")
+struct GeneratedNotes: Generable {
     var title: String
-    @Guide(description: "Two or three sentences on what the meeting covered")
     var overview: String
-    @Guide(description: "The most important points discussed", .maximumCount(8))
     var keyPoints: [String]
-    @Guide(description: "Things the group agreed on; empty when nothing was agreed", .maximumCount(6))
     var decisions: [String]
-    @Guide(description: "Tasks someone agreed or was asked to do after the meeting, naming the owner only when the transcript does; empty when there are none", .maximumCount(8))
     var actionItems: [String]
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(type: Self.self, properties: [
+            .init(name: "title", description: "A short, specific title for the meeting, at most eight words", type: String.self),
+            .init(name: "overview", description: "Two or three sentences on what the meeting covered", type: String.self),
+            .init(name: "keyPoints", description: "The most important points discussed", type: [String].self, guides: [.maximumCount(8)]),
+            .init(name: "decisions", description: "Things the group agreed on; empty when nothing was agreed", type: [String].self, guides: [.maximumCount(6)]),
+            .init(name: "actionItems", description: "Tasks someone agreed or was asked to do after the meeting, naming the owner only when the transcript does; empty when there are none",
+                  type: [String].self, guides: [.maximumCount(8)]),
+        ])
+    }
+
+    init(_ content: GeneratedContent) throws {
+        title = try content.value(forProperty: "title")
+        overview = try content.value(forProperty: "overview")
+        keyPoints = try content.value(forProperty: "keyPoints")
+        decisions = try content.value(forProperty: "decisions")
+        actionItems = try content.value(forProperty: "actionItems")
+    }
+
+    var generatedContent: GeneratedContent {
+        GeneratedContent(properties: ["title": title, "overview": overview, "keyPoints": keyPoints,
+                                      "decisions": decisions, "actionItems": actionItems])
+    }
 }
 
 @available(macOS 26.0, *)
-@Generable private enum GeneratedTranscriptKind { case prose, bullets, numbered }
+private enum GeneratedTranscriptKind: String, CaseIterable, Generable {
+    case prose, bullets, numbered
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(type: Self.self, anyOf: allCases.map(\.rawValue))
+    }
+
+    init(_ content: GeneratedContent) throws {
+        // The schema allows only the three kinds; prose keeps the original text if a model ever strays.
+        self = Self(rawValue: try content.value(String.self)) ?? .prose
+    }
+
+    var generatedContent: GeneratedContent { rawValue.generatedContent }
+}
 
 @available(macOS 26.0, *)
-@Generable private struct GeneratedTranscriptLayout {
-    @Guide(description: "Infer meaning: prose for a connected story or comparison; bullets for requested objects, requirements or independent tasks; numbered for a workflow or explicit enumeration.")
+private struct GeneratedTranscriptLayout: Generable {
     var kind: GeneratedTranscriptKind
-    @Guide(description: "Copy one exact fragment per separate requested object, task, requirement or step. Never combine multiple items or include an entry that is only a transition. Preserve actions, quantities, qualifiers and negations. For prose, any two original clauses suffice; the application keeps the original prose unchanged.", .minimumCount(2), .maximumCount(20))
     var items: [String]
-    @Guide(description: "An exact closing sentence after the list, otherwise empty. Do not invent text.")
     var closing: String
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(type: Self.self, properties: [
+            .init(name: "kind", description: "Infer meaning: prose for a connected story or comparison; bullets for requested objects, requirements or independent tasks; numbered for a workflow or explicit enumeration.",
+                  type: GeneratedTranscriptKind.self),
+            .init(name: "items", description: "Copy one exact fragment per separate requested object, task, requirement or step. Never combine multiple items or include an entry that is only a transition. Preserve actions, quantities, qualifiers and negations. For prose, any two original clauses suffice; the application keeps the original prose unchanged.",
+                  type: [String].self, guides: [.minimumCount(2), .maximumCount(20)]),
+            .init(name: "closing", description: "An exact closing sentence after the list, otherwise empty. Do not invent text.", type: String.self),
+        ])
+    }
+
+    init(_ content: GeneratedContent) throws {
+        kind = try content.value(forProperty: "kind")
+        items = try content.value(forProperty: "items")
+        closing = try content.value(forProperty: "closing")
+    }
+
+    var generatedContent: GeneratedContent {
+        GeneratedContent(properties: ["kind": kind, "items": items, "closing": closing])
+    }
 }
 
 @available(macOS 26.0, *)
@@ -397,13 +447,20 @@ enum NotesWriter {
             try Task.checkCancellation()
             drafts.append(try await model.draft("\(invite.isEmpty ? "" : "\(inviteNote)\n\(invite)\n\n")Write the meeting notes from this \(notes.isEmpty ? "transcript" : "transcript and Me's own notes"):\n\n\(source)"))
         }
-        let generated = NotesDraft.merged(drafts)
+        // Numbering is judged per draft, since each chunk's model reply numbers its own lists or doesn't.
+        let generated = NotesDraft.merged(drafts.map { draft in
+            var draft = draft
+            draft.keyPoints = unnumbered(draft.keyPoints.compactMap(nonEmpty))
+            draft.decisions = unnumbered(draft.decisions.compactMap(listItem))
+            draft.actionItems = unnumbered(draft.actionItems.compactMap(listItem))
+            return draft
+        })
         try Task.checkCancellation()
         var result = GeneratedMeetingNotes(
-            title: clean(generated.title),
-            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: generated.keyPoints.compactMap(nonEmpty),
-                                    decisions: generated.decisions.compactMap(listItem),
-                                    actionItems: generated.actionItems.compactMap(listItem).map { ActionItem(text: $0) }))
+            title: title(generated.title),
+            summary: MeetingSummary(overview: clean(generated.overview), keyPoints: unique(generated.keyPoints),
+                                    decisions: unique(generated.decisions.compactMap(listItem)),
+                                    actionItems: unique(generated.actionItems.compactMap(listItem)).map { ActionItem(text: $0) }))
         result.summary.modelName = generated.generatedWith
         return result
     }
@@ -412,13 +469,44 @@ enum NotesWriter {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Drops a "Title:" label, heading marks and quotes or bold marks wrapped around the whole title.
+    static func title(_ text: String) -> String {
+        var title = clean(text).replacing(/^(#+\s+|(?i:title)\s*:\s*)+/, with: "")
+        let quotes: [(Character, Character)] = [("\"", "\""), ("“", "”"), ("'", "'"), ("‘", "’"), ("*", "*")]
+        while title.count > 1, let first = title.first, let last = title.last, let pair = quotes.first(where: { $0 == (first, last) }) {
+            let inner = title.dropFirst().dropLast()
+            // A quote inside means the marks belong to quoted words, as in "Go" vs "Rust", not to the title.
+            guard first == "*" || !inner.contains(pair.0) && !inner.contains(pair.1) else { break }
+            title = clean(String(inner))
+        }
+        return title
+    }
+
+    /// Trims an item and removes the bullet or checkbox a model wrote in front of it, since the notes add their own.
     private static func nonEmpty(_ text: String) -> String? {
-        let text = clean(text)
+        let text = clean(clean(text).replacing(/^(?:[-*•‣–—]\s+|\[[ xX]?\]\s*)+/, with: ""))
         return text.isEmpty ? nil : text
+    }
+
+    /// Removes "1." or "2)" numbering only when a list of two or more items all have it, so an item that starts with a date or count stays whole.
+    static func unnumbered(_ items: [String]) -> [String] {
+        let numbering = /^\d{1,2}[.)]\s+/
+        guard items.count > 1, items.allSatisfy({ $0.contains(numbering) }) else { return items }
+        return items.compactMap { nonEmpty($0.replacing(numbering, with: "")) }
     }
 
     /// Drops filler such as "None" or "No decisions were made" that small models write instead of an empty list.
     private static func listItem(_ text: String) -> String? {
         nonEmpty(text).flatMap { $0.contains(/^(none|n\/a|nothing)\b(?! of\b)|^no (explicit |final |clear |specific )?(decisions?|action items?|tasks?|follow-ups?)\b/.ignoresCase()) ? nil : $0 }
+    }
+
+    /// Keeps the first of items that differ only in case, spacing or final punctuation, as when two chunks of a long meeting note the same task.
+    static func unique(_ items: [String]) -> [String] {
+        var seen = Set<String>()
+        return items.filter { item in
+            let key = item.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".!,;:").union(.whitespaces))
+            return seen.insert(key).inserted
+        }
     }
 }
